@@ -4,7 +4,7 @@
 #import <Foundation/Foundation.h>
 
 // Set your own server URL & port here:
-#define YOUR_SERVER_URL @"http://YOUR_SERVER_IP:YOUR_PORT"
+#define YOUR_SERVER_URL @"http://160.236.59.84:5000"
 
 static inline NSString *ZXServerBaseURL(void) {
     return YOUR_SERVER_URL;
