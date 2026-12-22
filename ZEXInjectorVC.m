@@ -23,7 +23,16 @@
 #define kServerBase ZXServerBaseURL()
 #define kCfgURL     ZXServerConfigURL()
 
-static NSString *ZXNormalizeServerURL(NSString *url) {\n    if (![url isKindOfClass:NSString.class] || url.length == 0) return @"";\n    NSString *base = kServerBase;\n    NSArray<NSString *> *placeholders = @[@"http://YOUR_SERVER_IP:YOUR_PORT", @"https://YOUR_SERVER_IP:YOUR_PORT", @"http://YOUR_SERVER_IP", @"https://YOUR_SERVER_IP"];\n    for (NSString *placeholder in placeholders) {\n        if ([url hasPrefix:placeholder]) return [base stringByAppendingString:[url substringFromIndex:placeholder.length]];\n    }\n    return url;\n}\n
+static NSString *ZXNormalizeServerURL(NSString *url) {
+    if (![url isKindOfClass:NSString.class] || url.length == 0) return @"";
+    NSString *base = kServerBase;
+    NSArray<NSString *> *placeholders = @[@"http://YOUR_SERVER_IP:YOUR_PORT", @"https://YOUR_SERVER_IP:YOUR_PORT", @"http://YOUR_SERVER_IP", @"https://YOUR_SERVER_IP"];
+    for (NSString *placeholder in placeholders) {
+        if ([url hasPrefix:placeholder]) return [base stringByAppendingString:[url substringFromIndex:placeholder.length]];
+    }
+    return url;
+}
+
 static NSString *const kSavedKey      = @"zex_auth_key_v1";
 static NSString *const kSaveKeyToggle = @"zex_save_key_toggle";
 static NSString *const kKeyCreatedAt  = @"zex_key_created_at";
@@ -45,6 +54,7 @@ static BOOL ZXAntiCrackCheck(void) {
 
 #include <arpa/inet.h>
 #include <sys/utsname.h>
+#include <sys/sysctl.h>
 
 static NSString *ZXDeviceModelName(void) {
     struct utsname u;
