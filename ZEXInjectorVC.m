@@ -21,7 +21,7 @@
 #import <zlib.h>
 
 #define kServerBase ZXServerBaseURL()
-#define kCfgURL     ZXServerConfigURL()
+#define kCfgURL     ZXServerConfigURL()\nstatic NSString *ZXNormalizeServerURL(NSString *url) {\n    if (![url isKindOfClass:NSString.class] || url.length == 0) return @"";\n    NSString *base = kServerBase;\n    NSArray<NSString *> *placeholders = @[@"http://YOUR_SERVER_IP:YOUR_PORT", @"https://YOUR_SERVER_IP:YOUR_PORT", @"http://YOUR_SERVER_IP", @"https://YOUR_SERVER_IP"];\n    for (NSString *placeholder in placeholders) {\n        if ([url hasPrefix:placeholder]) return [base stringByAppendingString:[url substringFromIndex:placeholder.length]];\n    }\n    return url;\n}\n
 static NSString *const kSavedKey      = @"zex_auth_key_v1";
 static NSString *const kSaveKeyToggle = @"zex_save_key_toggle";
 static NSString *const kKeyCreatedAt  = @"zex_key_created_at";
@@ -724,7 +724,7 @@ static BOOL ZXExtractZipFile(NSString *zipPath, NSString *destDir) {
         rawImgUrl = [rawImgUrl stringByReplacingOccurrencesOfString:@"http://YOUR_SERVER_IP" withString:kServerBase];
     }
     s.imageUrl = rawImgUrl;
-    s.soundUrl = [d[@"soundUrl"] isKindOfClass:NSString.class] ? d[@"soundUrl"] : @"";
+    s.soundUrl = ZXNormalizeServerURL([d[@"soundUrl"] isKindOfClass:NSString.class] ? d[@"soundUrl"] : @"");
     
     s.ffthPath=d[@"ffthPath"]?:@"";s.ffmaxPath=d[@"ffmaxPath"]?:@"";
     s.subPath=d[@"subPath"]?:@"";s.directPath=d[@"directPath"]?:@"";
@@ -766,8 +766,8 @@ static BOOL ZXExtractZipFile(NSString *zipPath, NSString *destDir) {
         c.opt5Locked=[j[@"option5Locked"]boolValue];
         c.opt1Note=[j[@"option1Note"] isKindOfClass:NSString.class] ? j[@"option1Note"] : @"";
         c.opt2Note=[j[@"option2Note"] isKindOfClass:NSString.class] ? j[@"option2Note"] : @"";
-        c.bgVideoUrl=[j[@"bgVideoUrl"] isKindOfClass:NSString.class] ? j[@"bgVideoUrl"] : @"";
-        c.soundUrls=[j[@"sounds"] isKindOfClass:NSDictionary.class] ? j[@"sounds"] : @{};
+        c.bgVideoUrl=ZXNormalizeServerURL([j[@"bgVideoUrl"] isKindOfClass:NSString.class] ? j[@"bgVideoUrl"] : @"");
+        c.soundUrls=[j[@"sounds"] isKindOfClass:NSDictionary.class] ? j[@"sounds"] : @{};\n        NSMutableDictionary *normalizedSounds=[NSMutableDictionary dictionary];\n        [c.soundUrls enumerateKeysAndObjectsUsingBlock:^(id k,id v,BOOL *stop){ if([v isKindOfClass:NSString.class]) normalizedSounds[k]=ZXNormalizeServerURL(v); }];\n        c.soundUrls=normalizedSounds;
         NSDictionary*r1=j[@"remove1"]?:@{};NSDictionary*r2=j[@"remove2"]?:@{};
         c.rm1Name=r1[@"name"]?:j[@"remove1Name"]?:@"RESTORE 1";
         c.rm2Name=r2[@"name"]?:j[@"remove2Name"]?:@"RESTORE 2";
@@ -1709,7 +1709,7 @@ static void ZXApplyModernButton(UIButton *btn) {
     }
 }
 -(void)activate{
-    NSString*key=[_f.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet].uppercaseString;
+    NSString*key=[_f.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
     if(!key.length){
         [self shakeCard];
         _msg.text=@"> Error: Enter license key";_msg.textColor=[UIColor systemYellowColor];return;
