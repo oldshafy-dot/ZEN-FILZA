@@ -78,11 +78,10 @@ jobs:
           zip -qry JESTER_WQ.ipa Payload
           ls -lh JESTER_WQ.ipa
 
-      - name: Release IPA directly
-        uses: softprops/action-gh-release@v2
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: v1.0
-          name: JESTER WQ Release
-          files: JESTER_WQ.ipa
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          name: JESTER_WQ-IPA
+          path: JESTER_WQ.ipa
+          if-no-files-found: error
+          retention-days: 30
