@@ -789,7 +789,9 @@ static BOOL ZXExtractZipFile(NSString *zipPath, NSString *destDir) {
         c.opt2Note=[j[@"option2Note"] isKindOfClass:NSString.class] ? j[@"option2Note"] : @"";
         c.bgVideoUrl=ZXNormalizeServerURL([j[@"bgVideoUrl"] isKindOfClass:NSString.class] ? (NSString *)j[@"bgVideoUrl"] : @"");
         c.soundUrls=[j[@"sounds"] isKindOfClass:NSDictionary.class] ? j[@"sounds"] : @{};
-        NSMutableDictionary *normalizedSounds=[NSMutableDictionary dictionary];\n        [c.soundUrls enumerateKeysAndObjectsUsingBlock:^(id k,id v,BOOL *stop){ if([v isKindOfClass:NSString.class]) normalizedSounds[k]=ZXNormalizeServerURL(v); }];\n        c.soundUrls=normalizedSounds;
+        NSMutableDictionary *normalizedSounds=[NSMutableDictionary dictionary];
+        [c.soundUrls enumerateKeysAndObjectsUsingBlock:^(id k,id v,BOOL *stop){ if([v isKindOfClass:NSString.class]) normalizedSounds[k]=ZXNormalizeServerURL((NSString *)v); }];
+        c.soundUrls=normalizedSounds;
         NSDictionary*r1=j[@"remove1"]?:@{};NSDictionary*r2=j[@"remove2"]?:@{};
         c.rm1Name=r1[@"name"]?:j[@"remove1Name"]?:@"RESTORE 1";
         c.rm2Name=r2[@"name"]?:j[@"remove2Name"]?:@"RESTORE 2";
