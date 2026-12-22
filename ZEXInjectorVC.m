@@ -45,16 +45,11 @@ static BOOL ZXAntiCrackCheck(void) {
     struct stat sb;
     if (stat("/Applications/Cydia.app", &sb) == 0 || stat("/Library/MobileSubstrate/MobileSubstrate.dylib", &sb) == 0) return NO;
     if (stat("/usr/lib/TweakInject", &sb) == 0 || stat("/var/jb", &sb) == 0) return NO;
-    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()};
-    struct kinfo_proc kp;
-    size_t size = sizeof(kp);
-    if (sysctl(mib, 4, &kp, &size, NULL, 0) == 0 && (kp.kp_proc.p_flag & P_TRACED)) return NO;
     return YES;
 }
 
 #include <arpa/inet.h>
 #include <sys/utsname.h>
-#include <sys/sysctl.h>
 
 static NSString *ZXDeviceModelName(void) {
     struct utsname u;
