@@ -1234,20 +1234,112 @@ static UIImage *ZENLoadAnimatedGIF(NSString *name) {
     return anim;
 }
 
-// ── Main Background with Loop Muted MP4 Video / GIF ─────────────────
-static void ZENStopBackgroundPlayersInView(UIView *view) {
-    if (!view) return;
-    AVQueuePlayer *p = objc_getAssociatedObject(view, "ZENPlayerKey");
-    if (p) { [p pause]; [p removeAllItems]; }
-    id fg = objc_getAssociatedObject(view, "ZENFgObsKey");
-    if (fg) [[NSNotificationCenter defaultCenter] removeObserver:fg];
-    id bg = objc_getAssociatedObject(view, "ZENBgUpdObsKey");
-    if (bg) [[NSNotificationCenter defaultCenter] removeObserver:bg];
-    objc_setAssociatedObject(view, "ZENPlayerLooperKey", nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(view, "ZENPlayerKey", nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(view, "ZENFgObsKey", nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(view, "ZENBgUpdObsKey", nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+// ── Code-rendered animated ZEN background ───────────────────────────
+@interface ZENAnimatedBackgroundView : UIView
+@property(nonatomic,strong) CADisplayLink *displayLink;
+@property(nonatomic,strong) NSDate *startDate;
+@property(nonatomic,assign) CGFloat logoY;
+@property(nonatomic,assign) BOOL repeats;
+@end
+
+@implementation ZENAnimatedBackgroundView
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = UIColor.whiteColor;
+        self.opaque = YES;
+        self.logoY = 0.5;
+        self.repeats = YES;
+        self.startDate = [NSDate date];
+        self.displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(zenTick:)];
+        [self.displayLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    }
+    return self;
 }
+- (void)dealloc { [self.displayLink invalidate]; }
+- (void)zenTick:(CADisplayLink *)link { (void)link; [self setNeedsDisplay]; }
+static CGFloat zenEase(CGFloat a, CGFloat b, CGFloat t) {
+    CGFloat d=b-a; if(d<=0.0) return t>=b?1.0:0.0;
+    CGFloat u=MIN(1.0,MAX(0.0,(t-a)/d)); return u*u*(3.0-2.0*u);
+}
+static void zenCircle(CGContextRef c,CGFloat x,CGFloat y,CGFloat r){CGContextFillEllipseInRect(c,CGRectMake(x-r,y-r,r*2,r*2));}
+static void zenStrokeCircle(CGContextRef c,CGFloat x,CGFloat y,CGFloat r,CGFloat w){CGContextSetLineWidth(c,w);CGContextStrokeEllipseInRect(c,CGRectMake(x-r,y-r,r*2,r*2));}
+static void zenHalfOval(CGContextRef c,CGFloat cx,CGFloat cy,CGFloat rx,CGFloat ry){
+    CGContextMoveToPoint(c,cx-rx,cy);
+    CGContextAddArc(c,cx,cy,rx,(CGFloat)M_PI,0.0,false);
+    CGContextClosePath(c);
+}
+- (void)drawRect:(CGRect)rect {
+    (void)rect; CGContextRef c=UIGraphicsGetCurrentContext(); if(!c)return;
+    CGSize size=self.bounds.size; CGFloat k=MAX(size.width/1170.0,size.height/2532.0);
+    CGContextSaveGState(c);
+    CGContextTranslateCTM(c,(size.width-1170.0*k)/2.0,(size.height-2532.0*k)/2.0);
+    CGContextScaleCTM(c,k,k);
+    CGContextSetFillColorWithColor(c,UIColor.whiteColor.CGColor); CGContextFillRect(c,CGRectMake(0,0,1170,2532));
+
+    CGFloat elapsed=MAX(0.0,[[NSDate date] timeIntervalSinceDate:self.startDate]);
+    CGFloat phase=fmodf((CGFloat)elapsed,8.0f)/8.0f*(CGFloat)(2.0*M_PI);
+    CGFloat t=self.repeats?fmodf((CGFloat)elapsed,8.0f):(CGFloat)elapsed;
+    CGFloat logoCY=2532.0*self.logoY;
+    UIColor *crimson=[UIColor colorWithRed:214.0/255.0 green:8.0/255.0 blue:24.0/255.0 alpha:1.0];
+    UIColor *logoRed=[UIColor redColor];
+
+    for(NSInteger i=0;i<70;i++){
+        CGFloat n=(CGFloat)i;
+        CGFloat x=30.0+fmodf(n*0.618034f,1.0f)*1110.0;
+        CGFloat y=fmodf(n*0.754877f,1.0f)*2532.0;
+        CGFloat r=4.0+(CGFloat)(i%8);
+        CGFloat px=x+18.0*cosf(phase+n),py=y+30.0*sinf(phase+n);
+        if(px>250.0&&px<920.0&&fabsf(py-logoCY)<230.0)continue;
+        CGFloat alpha=0.30+(CGFloat)(i%5)*0.10;
+        CGContextSetFillColorWithColor(c,[crimson colorWithAlphaComponent:MIN(alpha,1.0)].CGColor); zenCircle(c,px,py,r);
+    }
+
+    const CGFloat circles[4][3]={{0,150,210},{1180,520,100},{-10,1800,90},{1150,2450,200}};
+    for(NSInteger i=0;i<4;i++){
+        CGFloat n=(CGFloat)i,x=circles[i][0]+10.0*sinf(phase+n),y=circles[i][1]+22.0*cosf(phase+n);
+        CGFloat r=circles[i][2]*(1.0+0.04*sinf(phase+n*2.0));
+        CGContextSetStrokeColorWithColor(c,[crimson colorWithAlphaComponent:0.18].CGColor); zenStrokeCircle(c,x,y,r*1.4,3.0);
+        CGContextSetFillColorWithColor(c,crimson.CGColor); zenCircle(c,x,y,r);
+    }
+
+    CGFloat f=540.0/940.0;
+    CGContextSaveGState(c);
+    CGContextTranslateCTM(c,578.0,logoCY); CGContextScaleCTM(c,f,f); CGContextTranslateCTM(c,-630.0,-605.0);
+    CGFloat fade=self.repeats?1.0-zenEase(7.1,7.5,t):1.0;
+
+    if(t>1.8&&fade>0.0){
+        CGFloat u=zenEase(1.8,3.0,t),wobble=sinf((CGFloat)M_PI*zenEase(3.0,3.4,t))*0.18;
+        CGContextSaveGState(c);
+        CGContextTranslateCTM(c,840.0+(1.0-u)*650.0/f,600.0);
+        CGContextRotateCTM(c,(1.0-u)*2.0*(CGFloat)M_PI+wobble); CGContextScaleCTM(c,fade,fade); CGContextTranslateCTM(c,-840.0,-600.0);
+        const CGFloat p[10][2]={{737,353},{874,492},{1047,409},{968,575},{1089,720},{900,695},{806,857},{775,690},{588,630},{750,560}};
+        CGContextMoveToPoint(c,p[0][0],p[0][1]); for(NSInteger j=1;j<10;j++)CGContextAddLineToPoint(c,p[j][0],p[j][1]);
+        CGContextClosePath(c); CGContextSetFillColorWithColor(c,logoRed.CGColor); CGContextFillPath(c);
+        CGContextRestoreGState(c);
+    }
+
+    CGFloat open=zenEase(0.5,1.5,t);
+    if(self.repeats)open*=1.0-zenEase(7.3,7.75,t);
+    const CGFloat blinks[2]={4.1,6.1};
+    for(NSInteger i=0;i<2;i++){CGFloat b=blinks[i];open*=1.0-zenEase(b-0.3,b,t)*(1.0-zenEase(b,b+0.3,t));}
+    CGFloat left=zenEase(4.6,4.9,t)-zenEase(5.2,5.5,t),right=zenEase(5.2,5.5,t)-zenEase(5.7,5.95,t);
+    CGFloat look=-55.0*left+55.0*right,h=MAX(0.035,open);
+    const CGFloat eyes[2][2]={{378.5,530},{833,526}};
+    for(NSInteger i=0;i<2;i++){
+        CGFloat cx=eyes[i][0],y=eyes[i][1];
+        CGContextSetFillColorWithColor(c,UIColor.blackColor.CGColor); zenHalfOval(c,cx,y,208.5,206.0*h); CGContextFillPath(c);
+        CGFloat innerY=y+14.0*MIN(1.0,h*3.0),innerR=206.0*h-32.0;
+        if(innerR>=3.0){
+            CGContextSetFillColorWithColor(c,UIColor.whiteColor.CGColor); zenHalfOval(c,cx,innerY,190.0,innerR); CGContextFillPath(c);
+            CGContextSaveGState(c); zenHalfOval(c,cx,innerY,190.0,innerR); CGContextClip(c);
+            CGContextSetFillColorWithColor(c,UIColor.blackColor.CGColor); zenHalfOval(c,cx+look,y,119.0,118.0*h); CGContextFillPath(c);
+            CGContextRestoreGState(c);
+        }
+    }
+    CGContextRestoreGState(c); CGContextRestoreGState(c);
+}
+@end
 
 static UIImage *ZENLogoImage(void) {
     static UIImage *cached = nil;
@@ -3055,38 +3147,17 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [UIView animateWithDuration:0.25 animations:^{
             self->_modeOverlay.alpha = 0;
         } completion:^(BOOL finished) {
-            ZENStopBackgroundPlayersInView(self->_modeOverlay);
             [self->_modeOverlay removeFromSuperview];
             self->_modeOverlay = nil;
         }];
     }
 }
 -(void)buildBackground{
-    ZENAddModernBackground(self.view);
-
-    NSURL *bgURL = [[NSBundle mainBundle] URLForResource:@"ZENBackgroundVideo" withExtension:@"mp4"];
-    if (bgURL) {
-        AVPlayer *bgPlayer = [AVPlayer playerWithURL:bgURL];
-        bgPlayer.muted = YES;
-        AVPlayerLayer *bgLayer = [AVPlayerLayer playerLayerWithPlayer:bgPlayer];
-        bgLayer.frame = self.view.bounds;
-        bgLayer.videoGravity = AVLayerVideoGravityResizeAspectFill;
-        bgLayer.opacity = 0.92;
-        [self.view.layer insertSublayer:bgLayer atIndex:0];
-        [bgPlayer play];
-
-        [[NSNotificationCenter defaultCenter] addObserverForName:AVPlayerItemDidPlayToEndTimeNotification
-                                                          object:bgPlayer.currentItem
-                                                           queue:[NSOperationQueue mainQueue]
-                                                      usingBlock:^(NSNotification *note) {
-            AVPlayer *p = bgPlayer;
-            [p seekToTime:CMTimeMake(0, 1) completionHandler:^(BOOL finished){ if (finished) [p play]; }];
-        }];
-    }
-
-    dispatch_async(dispatch_get_main_queue(), ^{
-        ZENAddFallingParticles(self.view);
-    });
+    ZENAnimatedBackgroundView *bg=[[ZENAnimatedBackgroundView alloc] initWithFrame:self.view.bounds];
+    bg.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    bg.logoY=0.5;
+    bg.repeats=YES;
+    [self.view insertSubview:bg atIndex:0];
 }
 -(void)loadConfig{
     _connLbl.text=@"Connecting...";_connLbl.textColor=ZENGray;
@@ -5472,31 +5543,11 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     UIImageView *loadLogo = [UIImageView new]; loadLogo.translatesAutoresizingMaskIntoConstraints = NO;
     loadLogo.contentMode = UIViewContentModeScaleAspectFill;
     loadLogo.layer.cornerRadius = 35; loadLogo.layer.masksToBounds = YES;
-    loadLogo.image = [UIImage imageNamed:@"app_logo"] ?: [UIImage systemImageNamed:@"crown.fill"];
+    loadLogo.image = [UIImage imageNamed:@"App Logo"] ?: [UIImage imageNamed:@"AppLogo"] ?: [UIImage imageNamed:@"app_logo"] ?: ZENLogoImage() ?: [UIImage systemImageNamed:@"crown.fill"];
     loadLogo.tintColor = ZENRed;
     [loadRing addSubview:loadLogo];
 
-    NSURL *logoVideoURL = [[NSBundle mainBundle] URLForResource:@"ZENLogoVideo" withExtension:@"mp4"];
-    AVPlayer *logoPlayer = logoVideoURL ? [AVPlayer playerWithURL:logoVideoURL] : nil;
-    if (logoPlayer) {
-        logoPlayer.muted = YES;
-        AVPlayerLayer *logoLayer = [AVPlayerLayer playerLayerWithPlayer:logoPlayer];
-        logoLayer.frame = CGRectMake(0, 0, 70, 70);
-        logoLayer.videoGravity = AVLayerVideoGravityResizeAspectFill;
-        logoLayer.cornerRadius = 35;
-        logoLayer.masksToBounds = YES;
-        [loadRing.layer addSublayer:logoLayer];
-        [[NSNotificationCenter defaultCenter] addObserverForName:AVPlayerItemDidPlayToEndTimeNotification
-                                                          object:logoPlayer.currentItem
-                                                           queue:[NSOperationQueue mainQueue]
-                                                      usingBlock:^(NSNotification *note) {
-            AVPlayer *p = logoPlayer;
-            [p seekToTime:CMTimeMake(0, 1) completionHandler:^(BOOL finished){ if (finished) [p play]; }];
-        }];
-        [logoPlayer play];
-    } else {
-        loadLogo.hidden = NO;
-    }
+    // Static App Logo only. No logo video is used.
 
     UILabel *loadBrand = [UILabel new]; loadBrand.translatesAutoresizingMaskIntoConstraints = NO;
     NSMutableAttributedString *lbAtt = [[NSMutableAttributedString alloc] initWithString:@"ZEN"];
@@ -5669,7 +5720,6 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
                             loader.alpha = 0;
                             loader.transform = CGAffineTransformMakeScale(1.06, 1.06);
                         } completion:^(BOOL f){
-                            ZENStopBackgroundPlayersInView(loader);
                             [loader removeFromSuperview];
                         }];
                     }];
@@ -5679,7 +5729,6 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
                         loader.alpha = 0;
                         loader.transform = CGAffineTransformMakeScale(1.06, 1.06);
                     } completion:^(BOOL f){
-                        ZENStopBackgroundPlayersInView(loader);
                         [loader removeFromSuperview];
                     }];
                 }
