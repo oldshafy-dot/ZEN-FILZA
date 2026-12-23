@@ -178,6 +178,8 @@ static NSString* ZENGetHWID(void) {
 #define ZENGray    [UIColor colorWithWhite:0.34 alpha:1]
 #define ZENGreen   [UIColor colorWithRed:.18 green:.84 blue:.40 alpha:1]
 
+static UIImage *ZENLogoImage(void);
+
 static NSMutableDictionary<NSString*,AVAudioPlayer*>*_gAudio;
 static void ZENStopSlotSounds(void) {
     if (!NSThread.isMainThread) {
