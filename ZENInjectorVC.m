@@ -2384,21 +2384,52 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     NSString *sk = [[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey];
     if (!sk.length) sk = ZENGetSessionKey();
     if (!sk.length) return;
+
     NSString *u = [NSString stringWithFormat:@"%@/api/usage/ping", kServerBase];
-    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:u]];
+    NSURL *url = [NSURL URLWithString:u];
+    if (!url) return;
+
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
     req.HTTPMethod = @"POST";
     req.timeoutInterval = 8.0;
+    req.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
     [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    [req setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+
+    NSString *hwid = ZENGetHWID() ?: @"unknown";
     NSDictionary *body = @{
         @"key": sk,
-        @"device": ZENGetHWID() ?: @"unknown",
-        @"model": ZENDeviceModelName(),
+        @"device": hwid,
+        @"model": ZENDeviceModelName() ?: @"",
         @"ios": [UIDevice currentDevice].systemVersion ?: @"",
         @"game_mode": self.selectedGameMode ?: @"FFTH",
-        @"seconds": @(secs)
+        @"seconds": @(MAX(0, secs))
     };
-    req.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
-    [[ZENSecureSession() dataTaskWithRequest:req completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {}] resume];
+
+    NSError *jsonError = nil;
+    NSData *bodyData = [NSJSONSerialization dataWithJSONObject:body options:0 error:&jsonError];
+    if (!bodyData || jsonError) {
+        NSLog(@"[ZEN] Usage ping JSON encoding failed: %@", jsonError.localizedDescription ?: @"unknown error");
+        return;
+    }
+    req.HTTPBody = bodyData;
+
+    // Protected backend endpoints validate these session/HMAC headers.
+    ZENSignRequest(req, hwid);
+
+    [[ZENSecureSession() dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        if (error) {
+            NSLog(@"[ZEN] Usage ping network error: %@", error.localizedDescription);
+            return;
+        }
+        NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class]
+            ? ((NSHTTPURLResponse *)response).statusCode : 0;
+        if (status < 200 || status >= 300) {
+            NSString *detail = data.length
+                ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"";
+            NSLog(@"[ZEN] Usage ping rejected (HTTP %ld): %@", (long)status, detail ?: @"");
+        }
+    }] resume];
 }
 -(void)viewDidLoad{
     [super viewDidLoad];_tab=0;self.view.backgroundColor=ZENBg;
