@@ -199,7 +199,6 @@ static void ZENStopSlotSounds(void) {
 }
 static void ZENPlayFileAtPath(NSString *path, NSString *key) {
     if (!path.length) return;
-    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"jester_sound_muted"]) return;
     if (!NSThread.isMainThread) {
         NSString *pCopy = [path copy], *kCopy = [key copy];
         dispatch_async(dispatch_get_main_queue(), ^{ ZENPlayFileAtPath(pCopy, kCopy); });
@@ -219,7 +218,6 @@ static void ZENPlayFileAtPath(NSString *path, NSString *key) {
 }
 static void ZENPlay(NSString*n){
     if (!n.length) return;
-    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"jester_sound_muted"]) return;
     if (!NSThread.isMainThread) {
         NSString *nCopy = [n copy];
         dispatch_async(dispatch_get_main_queue(), ^{ ZENPlay(nCopy); });
@@ -250,7 +248,6 @@ static void ZENPlay(NSString*n){
     else AudioServicesPlaySystemSound(1057);
 }
 static void ZENPlaySlotSound(NSString *soundUrl, NSInteger opt, NSInteger slotId, BOOL isBypass) {
-    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"jester_sound_muted"]) return;
     NSString *fallbackName = isBypass ? @"remove" : @"activate";
     if (soundUrl.length > 0) {
         NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
@@ -2825,26 +2822,30 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [appRow2.bottomAnchor constraintEqualToAnchor:card3.bottomAnchor constant:-4],
     ]];
     
-    // --- Section 4: SIGN OUT ---
-    UIButton *logoutBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    logoutBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    logoutBtn.backgroundColor = [UIColor colorWithRed:0.18 green:0.03 blue:0.05 alpha:0.9];
-    logoutBtn.layer.cornerRadius = 16;
-    logoutBtn.layer.borderWidth = 1.0;
-    logoutBtn.layer.borderColor = [UIColor colorWithRed:0.95 green:0.12 blue:0.28 alpha:0.5].CGColor;
-    
-    UILabel *logoutTitle = [UILabel new];
-    logoutTitle.translatesAutoresizingMaskIntoConstraints = NO;
-    logoutTitle.text = @"Sign Out / Change Key";
-    logoutTitle.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
-    logoutTitle.textColor = ZENRed;
-    [logoutBtn addSubview:logoutTitle];
-    
-    [logoutTitle.centerXAnchor constraintEqualToAnchor:logoutBtn.centerXAnchor].active = YES;
-    [logoutTitle.centerYAnchor constraintEqualToAnchor:logoutBtn.centerYAnchor].active = YES;
-    
-    [logoutBtn addTarget:self action:@selector(logoutTap) forControlEvents:UIControlEventTouchUpInside];
-    [content addSubview:logoutBtn];
+    // --- Section 4: ACCOUNT ACTIONS ---
+    UIButton *signOutBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    signOutBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    signOutBtn.backgroundColor = [UIColor colorWithRed:0.84 green:0.03 blue:0.08 alpha:0.08];
+    signOutBtn.layer.cornerRadius = 14;
+    signOutBtn.layer.borderWidth = 1.0;
+    signOutBtn.layer.borderColor = [ZENRed colorWithAlphaComponent:0.55].CGColor;
+    [signOutBtn setTitle:@"SIGN OUT" forState:UIControlStateNormal];
+    [signOutBtn setTitleColor:ZENRed forState:UIControlStateNormal];
+    signOutBtn.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBlack];
+    [signOutBtn addTarget:self action:@selector(signOutTap) forControlEvents:UIControlEventTouchUpInside];
+    [content addSubview:signOutBtn];
+
+    UIButton *changeKeyBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    changeKeyBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    changeKeyBtn.backgroundColor = [UIColor colorWithWhite:0.97 alpha:1.0];
+    changeKeyBtn.layer.cornerRadius = 14;
+    changeKeyBtn.layer.borderWidth = 1.0;
+    changeKeyBtn.layer.borderColor = [ZENRed colorWithAlphaComponent:0.35].CGColor;
+    [changeKeyBtn setTitle:@"CHANGE KEY" forState:UIControlStateNormal];
+    [changeKeyBtn setTitleColor:ZENRed forState:UIControlStateNormal];
+    changeKeyBtn.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBlack];
+    [changeKeyBtn addTarget:self action:@selector(changeKeyTap) forControlEvents:UIControlEventTouchUpInside];
+    [content addSubview:changeKeyBtn];
     
     [NSLayoutConstraint activateConstraints:@[
         [content.topAnchor constraintEqualToAnchor:sv.topAnchor],
@@ -2880,11 +2881,16 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [card3.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
         [card3.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
         
-        [logoutBtn.topAnchor constraintEqualToAnchor:card3.bottomAnchor constant:18],
-        [logoutBtn.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
-        [logoutBtn.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
-        [logoutBtn.heightAnchor constraintEqualToConstant:54],
-        [logoutBtn.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-10],
+        [signOutBtn.topAnchor constraintEqualToAnchor:card3.bottomAnchor constant:18],
+        [signOutBtn.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
+        [signOutBtn.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
+        [signOutBtn.heightAnchor constraintEqualToConstant:48],
+
+        [changeKeyBtn.topAnchor constraintEqualToAnchor:signOutBtn.bottomAnchor constant:10],
+        [changeKeyBtn.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
+        [changeKeyBtn.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
+        [changeKeyBtn.heightAnchor constraintEqualToConstant:48],
+        [changeKeyBtn.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-10],
     ]];
     
     return sv;
@@ -2995,6 +3001,28 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     ]];
     
     return row;
+}
+
+-(void)signOutTap {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"SIGN OUT?"
+                                                                   message:@"This will sign out and remove the saved key from this device."
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"CANCEL" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"SIGN OUT" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        [self logoutTap];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+-(void)changeKeyTap {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"CHANGE KEY?"
+                                                                   message:@"This will remove the currently saved key. You will need to enter another key to continue."
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"CANCEL" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"CHANGE KEY" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        [self logoutTap];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 -(void)logoutTap {
@@ -4124,24 +4152,6 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [sysChannelBtn addTarget:self action:@selector(openTG) forControlEvents:UIControlEventTouchUpInside];
     [cacheCard addSubview:sysChannelBtn];
 
-    UIView *muteRow = [UIView new]; muteRow.translatesAutoresizingMaskIntoConstraints = NO;
-    muteRow.backgroundColor=[UIColor colorWithWhite:.97 alpha:1];
-    muteRow.layer.cornerRadius = 12; muteRow.layer.borderWidth = 0.8; muteRow.layer.borderColor = [ZENRed colorWithAlphaComponent:0.35].CGColor;
-    [cacheCard addSubview:muteRow];
-
-    UILabel *muteLbl = [UILabel new]; muteLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    muteLbl.text = @"MUTE ALL SOUNDS";
-    muteLbl.font = [UIFont systemFontOfSize:12 weight:UIFontWeightBold];
-    muteLbl.textColor=[UIColor colorWithWhite:.04 alpha:1];
-    [muteRow addSubview:muteLbl];
-
-    UISwitch *muteSw = [UISwitch new]; muteSw.translatesAutoresizingMaskIntoConstraints = NO;
-    muteSw.onTintColor = ZENRed;
-    muteSw.transform = CGAffineTransformMakeScale(0.80, 0.80);
-    muteSw.on=NO;[[NSUserDefaults standardUserDefaults]setBool:NO forKey:@"jester_sound_muted"];
-    [muteSw addTarget:self action:@selector(muteSwitchChanged:) forControlEvents:UIControlEventValueChanged];
-    [muteRow addSubview:muteSw];
-
     // 3. Device, Key & Version Info Card
     UIView *infoCard = [UIView new]; infoCard.translatesAutoresizingMaskIntoConstraints = NO;
     infoCard.backgroundColor=UIColor.whiteColor;
@@ -4221,15 +4231,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [sysChannelBtn.trailingAnchor constraintEqualToAnchor:cacheCard.trailingAnchor constant:-14],
         [sysChannelBtn.heightAnchor constraintEqualToConstant:44],
 
-        [muteRow.topAnchor constraintEqualToAnchor:sysChannelBtn.bottomAnchor constant:10],
-        [muteRow.leadingAnchor constraintEqualToAnchor:cacheCard.leadingAnchor constant:14],
-        [muteRow.trailingAnchor constraintEqualToAnchor:cacheCard.trailingAnchor constant:-14],
-        [muteRow.heightAnchor constraintEqualToConstant:44],
-        [muteRow.bottomAnchor constraintEqualToAnchor:cacheCard.bottomAnchor constant:-16],
-        [muteLbl.leadingAnchor constraintEqualToAnchor:muteRow.leadingAnchor constant:14],
-        [muteLbl.centerYAnchor constraintEqualToAnchor:muteRow.centerYAnchor],
-        [muteSw.trailingAnchor constraintEqualToAnchor:muteRow.trailingAnchor constant:-12],
-        [muteSw.centerYAnchor constraintEqualToAnchor:muteRow.centerYAnchor],
+        [sysChannelBtn.bottomAnchor constraintEqualToAnchor:cacheCard.bottomAnchor constant:-16],
 
         [infoCard.topAnchor constraintEqualToAnchor:cacheCard.bottomAnchor constant:12],
         [infoCard.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
@@ -4579,10 +4581,6 @@ static BOOL ZENShownChannelGate = NO;
             [clr.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14],
         ]];
     }
-}
--(void)muteSwitchChanged:(UISwitch*)sw {
-    [[NSUserDefaults standardUserDefaults] setBool:sw.isOn forKey:@"jester_sound_muted"];
-    [[NSUserDefaults standardUserDefaults] synchronize];
 }
 -(void)cleanGameCacheTap:(UIButton*)btn {
     BOOL isMax = (btn.tag == 101) ? YES : (btn.tag == 100 ? NO : [self.selectedGameMode isEqualToString:@"FFMAX"]);
