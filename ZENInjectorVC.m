@@ -1239,7 +1239,7 @@ static UIImage *ZENLoadAnimatedGIF(NSString *name) {
 // ── Main Background with Loop Muted MP4 Video / GIF ─────────────────
 static void ZENStopBackgroundPlayersInView(UIView *view) {
     if (!view) return;
-    AZENueuePlayer *p = objc_getAssociatedObject(view, "ZENPlayerKey");
+    AVQueuePlayer *p = objc_getAssociatedObject(view, "ZENPlayerKey");
     if (p) { [p pause]; [p removeAllItems]; }
     id fg = objc_getAssociatedObject(view, "ZENFgObsKey");
     if (fg) [[NSNotificationCenter defaultCenter] removeObserver:fg];
@@ -1272,7 +1272,7 @@ static void ZENAddModernBackground(UIView *view) {
                 UIView *tv = weakTargetView;
                 if (!tv) return;
                 AVPlayerItem *playerItem = [AVPlayerItem playerItemWithURL:videoURL];
-                AZENueuePlayer *player = [AZENueuePlayer queuePlayerWithItems:@[playerItem]];
+                AVQueuePlayer *player = [AVQueuePlayer queuePlayerWithItems:@[playerItem]];
                 player.volume = 0.0; // Mute audio
                 AVPlayerLooper *looper = [AVPlayerLooper playerLooperWithPlayer:player templateItem:playerItem];
                 
@@ -1286,7 +1286,7 @@ static void ZENAddModernBackground(UIView *view) {
                 [player play];
                 
                 objc_setAssociatedObject(tv, "ZENPlayerLayerKey", playerLayer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                __weak AZENueuePlayer *weakPlayer = player;
+                __weak AVQueuePlayer *weakPlayer = player;
                 id obs = [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification * _Nonnull note) {
                     [weakPlayer play];
                 }];
@@ -1297,10 +1297,10 @@ static void ZENAddModernBackground(UIView *view) {
                     NSString *cVid = [dDir stringByAppendingPathComponent:@"jester_custom_bg.mp4"];
                     if (![[NSFileManager defaultManager] fileExistsAtPath:cVid]) return;
                     AVPlayerLayer *pl = objc_getAssociatedObject(sv, "ZENPlayerLayerKey");
-                    AZENueuePlayer *oldP = objc_getAssociatedObject(sv, "ZENPlayerKey");
+                    AVQueuePlayer *oldP = objc_getAssociatedObject(sv, "ZENPlayerKey");
                     if (oldP) { [oldP pause]; [oldP removeAllItems]; }
                     AVPlayerItem *ni = [AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:cVid]];
-                    AZENueuePlayer *np = [AZENueuePlayer queuePlayerWithItems:@[ni]];
+                    AVQueuePlayer *np = [AVQueuePlayer queuePlayerWithItems:@[ni]];
                     np.volume = 0.0;
                     AVPlayerLooper *nl = [AVPlayerLooper playerLooperWithPlayer:np templateItem:ni];
                     objc_setAssociatedObject(sv, "ZENPlayerLooperKey", nl, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
