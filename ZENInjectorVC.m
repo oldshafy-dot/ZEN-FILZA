@@ -3063,6 +3063,27 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 }
 -(void)buildBackground{
     ZENAddModernBackground(self.view);
+
+    NSURL *bgURL = [[NSBundle mainBundle] URLForResource:@"ZENBackgroundVideo" withExtension:@"mp4"];
+    if (bgURL) {
+        AVPlayer *bgPlayer = [AVPlayer playerWithURL:bgURL];
+        bgPlayer.muted = YES;
+        AVPlayerLayer *bgLayer = [AVPlayerLayer playerLayerWithPlayer:bgPlayer];
+        bgLayer.frame = self.view.bounds;
+        bgLayer.videoGravity = AVLayerVideoGravityResizeAspectFill;
+        bgLayer.opacity = 0.92;
+        [self.view.layer insertSublayer:bgLayer atIndex:0];
+        [bgPlayer play];
+
+        [[NSNotificationCenter defaultCenter] addObserverForName:AVPlayerItemDidPlayToEndTimeNotification
+                                                          object:bgPlayer.currentItem
+                                                           queue:[NSOperationQueue mainQueue]
+                                                      usingBlock:^(NSNotification *note) {
+            AVPlayer *p = bgPlayer;
+            [p seekToTime:kCMTimeZero completionHandler:^(BOOL finished){ if (finished) [p play]; }];
+        }];
+    }
+
     dispatch_async(dispatch_get_main_queue(), ^{
         ZENAddFallingParticles(self.view);
     });
