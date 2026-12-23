@@ -3080,7 +3080,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
                                                            queue:[NSOperationQueue mainQueue]
                                                       usingBlock:^(NSNotification *note) {
             AVPlayer *p = bgPlayer;
-            [p seekToTime:kCMTimeZero completionHandler:^(BOOL finished){ if (finished) [p play]; }];
+            [p seekToTime:CMTimeMake(0, 1) completionHandler:^(BOOL finished){ if (finished) [p play]; }];
         }];
     }
 
@@ -5491,7 +5491,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
                                                            queue:[NSOperationQueue mainQueue]
                                                       usingBlock:^(NSNotification *note) {
             AVPlayer *p = logoPlayer;
-            [p seekToTime:kCMTimeZero completionHandler:^(BOOL finished){ if (finished) [p play]; }];
+            [p seekToTime:CMTimeMake(0, 1) completionHandler:^(BOOL finished){ if (finished) [p play]; }];
         }];
         [logoPlayer play];
     } else {
