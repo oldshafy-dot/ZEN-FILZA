@@ -1293,10 +1293,10 @@ static void ZENApplyModernButton(UIButton *btn) {
     btn.layer.cornerRadius = 16;
     btn.clipsToBounds = NO;
     btn.layer.masksToBounds = NO;
-    btn.layer.shadowColor = [UIColor colorWithRed:0.65 green:0.03 blue:0.12 alpha:1.0].CGColor;
+    btn.layer.shadowColor = ZENRed.CGColor;
     btn.layer.shadowOffset = CGSizeZero;
-    btn.layer.shadowRadius = 14;
-    btn.layer.shadowOpacity = 0.60;
+    btn.layer.shadowRadius = 10;
+    btn.layer.shadowOpacity = 0.28;
     
     UIView *gradContainer = [UIView new];
     gradContainer.frame = btn.bounds;
@@ -1309,9 +1309,9 @@ static void ZENApplyModernButton(UIButton *btn) {
     CAGradientLayer *btnGrad = [CAGradientLayer layer];
     btnGrad.frame = CGRectMake(0, 0, 600, 60);
     btnGrad.colors = @[
-        (id)[UIColor colorWithRed:0.68 green:0.03 blue:0.12 alpha:1.0].CGColor,
-        (id)[UIColor colorWithRed:0.40 green:0.01 blue:0.06 alpha:1.0].CGColor,
-        (id)[UIColor colorWithRed:0.80 green:0.08 blue:0.18 alpha:1.0].CGColor
+        (id)[UIColor colorWithRed:0.94 green:0.06 blue:0.15 alpha:1.0].CGColor,
+        (id)[UIColor colorWithRed:0.84 green:0.03 blue:0.08 alpha:1.0].CGColor,
+        (id)[UIColor colorWithRed:0.97 green:0.18 blue:0.25 alpha:1.0].CGColor
     ];
     btnGrad.startPoint = CGPointMake(0, 0);
     btnGrad.endPoint = CGPointMake(1, 1);
@@ -1321,9 +1321,9 @@ static void ZENApplyModernButton(UIButton *btn) {
     CABasicAnimation *gradAnim = [CABasicAnimation animationWithKeyPath:@"colors"];
     gradAnim.fromValue = btnGrad.colors;
     gradAnim.toValue = @[
-        (id)[UIColor colorWithRed:0.40 green:0.01 blue:0.06 alpha:1.0].CGColor,
-        (id)[UIColor colorWithRed:0.80 green:0.08 blue:0.18 alpha:1.0].CGColor,
-        (id)[UIColor colorWithRed:0.68 green:0.03 blue:0.12 alpha:1.0].CGColor
+        (id)[UIColor colorWithRed:0.84 green:0.03 blue:0.08 alpha:1.0].CGColor,
+        (id)[UIColor colorWithRed:0.97 green:0.18 blue:0.25 alpha:1.0].CGColor,
+        (id)[UIColor colorWithRed:0.94 green:0.06 blue:0.15 alpha:1.0].CGColor
     ];
     gradAnim.duration = 2.5;
     gradAnim.autoreverses = YES;
@@ -1358,13 +1358,13 @@ static void ZENApplyModernButton(UIButton *btn) {
 
     // ZEN PROXY Unified Dark-Red Header Emblem
     UIView *heroRing = [UIView new]; heroRing.translatesAutoresizingMaskIntoConstraints = NO;
-    heroRing.backgroundColor = [UIColor colorWithRed:0.10 green:0.015 blue:0.025 alpha:0.92];
+    heroRing.backgroundColor = UIColor.whiteColor;
     heroRing.layer.cornerRadius = 36;
     heroRing.layer.borderWidth = 1.6;
     heroRing.layer.borderColor = [ZENRed colorWithAlphaComponent:0.85].CGColor;
     heroRing.layer.shadowColor = ZENRed.CGColor;
-    heroRing.layer.shadowRadius = 18;
-    heroRing.layer.shadowOpacity = 0.65;
+    heroRing.layer.shadowRadius = 10;
+    heroRing.layer.shadowOpacity = 0.18;
     heroRing.layer.shadowOffset = CGSizeZero;
     [self.view addSubview:heroRing];
 
@@ -1377,15 +1377,15 @@ static void ZENApplyModernButton(UIButton *btn) {
 
     // Full Crimson Glass Banner for ZEN PROXY
     UIView*badge=ZENGlassView(18);badge.translatesAutoresizingMaskIntoConstraints=NO;
-    badge.backgroundColor=[UIColor colorWithRed:0.14 green:0.015 blue:0.03 alpha:0.92];
-    badge.layer.cornerRadius=18;badge.layer.borderColor=[ZENRed colorWithAlphaComponent:0.80].CGColor;
+    badge.backgroundColor=ZENRed;
+    badge.layer.cornerRadius=18;badge.layer.borderColor=[ZENRed colorWithAlphaComponent:0.28].CGColor;
     badge.layer.borderWidth=1.2;
     badge.layer.shadowColor = ZENRed.CGColor; badge.layer.shadowRadius = 14; badge.layer.shadowOpacity = 0.40; badge.layer.shadowOffset = CGSizeZero;
     [self.view addSubview:badge];
     
     UILabel*badgeLbl=[UILabel new];badgeLbl.translatesAutoresizingMaskIntoConstraints=NO;
     NSMutableAttributedString*badgeAtt=[[NSMutableAttributedString alloc]initWithString:@"ZEN"];
-    [badgeAtt addAttribute:NSForegroundColorAttributeName value:[UIColor colorWithWhite:.04 alpha:1] range:NSMakeRange(0, badgeAtt.length)];
+    [badgeAtt addAttribute:NSForegroundColorAttributeName value:UIColor.whiteColor range:NSMakeRange(0, badgeAtt.length)];
     [badgeAtt addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:18 weight:UIFontWeightBlack] range:NSMakeRange(0, badgeAtt.length)];
     [badgeAtt addAttribute:NSKernAttributeName value:@2.8 range:NSMakeRange(0, badgeAtt.length)];
     badgeLbl.attributedText=badgeAtt;
@@ -1399,20 +1399,20 @@ static void ZENApplyModernButton(UIButton *btn) {
     UILabel*devInfo=[UILabel new];devInfo.translatesAutoresizingMaskIntoConstraints=NO;
     devInfo.text=@"CRIMSON ACCESS GATE  •  HWID PROTECTED";
     devInfo.font=[UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightBold];
-    devInfo.textColor=[UIColor colorWithRed:0.92 green:0.35 blue:0.42 alpha:0.95];
+    devInfo.textColor=ZENRed;
     devInfo.textAlignment=NSTextAlignmentCenter;
     [self.view addSubview:devInfo];
     
     // Dark Red Glass Login Card
     _card = [UIView new];_card.translatesAutoresizingMaskIntoConstraints=NO;
-    _card.backgroundColor = [UIColor colorWithRed:0.07 green:0.012 blue:0.022 alpha:0.95];
+    _card.backgroundColor = [UIColor colorWithRed:1.0 green:0.975 blue:0.98 alpha:1.0];
     _card.layer.cornerRadius = 22;
-    _card.layer.borderColor = [ZENRed colorWithAlphaComponent:0.48].CGColor;
+    _card.layer.borderColor = [ZENRed colorWithAlphaComponent:0.28].CGColor;
     _card.layer.borderWidth = 1.2;
     _card.layer.shadowColor = ZENRed.CGColor;
     _card.layer.shadowOffset = CGSizeMake(0, 10);
     _card.layer.shadowRadius = 8;
-    _card.layer.shadowOpacity = 0.12;
+    _card.layer.shadowOpacity = 0.08;
     [self.view addSubview:_card];
 
     UIView *cardTopLine = [UIView new]; cardTopLine.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1437,28 +1437,28 @@ static void ZENApplyModernButton(UIButton *btn) {
     
     UILabel*lbl=[UILabel new];lbl.translatesAutoresizingMaskIntoConstraints=NO;
     lbl.text=@"ENTER LICENSE KEY";lbl.font=[UIFont monospacedSystemFontOfSize:10.5 weight:UIFontWeightBold];
-    lbl.textColor=[UIColor colorWithRed:1.0 green:0.35 blue:0.5 alpha:1.0];[_card addSubview:lbl];
+    lbl.textColor=ZENRed;[_card addSubview:lbl];
     
     NSString *hwid = ZENGetHWID();
     UILabel*hwidLbl=[UILabel new];hwidLbl.translatesAutoresizingMaskIntoConstraints=NO;
     hwidLbl.text=[NSString stringWithFormat:@"HWID: %@...", [hwid substringToIndex:MIN(10, hwid.length)].uppercaseString];
     hwidLbl.font=[UIFont monospacedSystemFontOfSize:9 weight:UIFontWeightBold];
-    hwidLbl.textColor=[UIColor colorWithWhite:1 alpha:0.4];[_card addSubview:hwidLbl];
+    hwidLbl.textColor=[UIColor colorWithWhite:0.38 alpha:1.0];[_card addSubview:hwidLbl];
     
     UIView*inBox=[UIView new];inBox.translatesAutoresizingMaskIntoConstraints=NO;
-    inBox.backgroundColor=[UIColor colorWithWhite:0 alpha:0.6];
+    inBox.backgroundColor=[UIColor colorWithRed:1.0 green:0.995 blue:0.995 alpha:1.0];
     inBox.layer.cornerRadius=12;inBox.layer.borderWidth=1.0;
-    inBox.layer.borderColor=[UIColor colorWithWhite:1 alpha:0.12].CGColor;
+    inBox.layer.borderColor=[ZENRed colorWithAlphaComponent:0.24].CGColor;
     [_card addSubview:inBox];
     
     _f=[UITextField new];_f.translatesAutoresizingMaskIntoConstraints=NO;
-    _f.textColor=UIColor.whiteColor;_f.textAlignment=NSTextAlignmentLeft;
+    _f.textColor=[UIColor colorWithWhite:0.08 alpha:1.0];_f.textAlignment=NSTextAlignmentLeft;
     _f.font=[UIFont monospacedSystemFontOfSize:13.5 weight:UIFontWeightBold];
     _f.autocorrectionType=UITextAutocorrectionTypeNo;
     _f.autocapitalizationType=UITextAutocapitalizationTypeNone;
     _f.keyboardAppearance=UIKeyboardAppearanceLight;_f.returnKeyType=UIReturnKeyDone;_f.delegate=self;
     _f.attributedPlaceholder=[[NSAttributedString alloc]initWithString:@"XX-XXXX-XXXX"
-        attributes:@{NSForegroundColorAttributeName:[UIColor colorWithWhite:.14 alpha:1],
+        attributes:@{NSForegroundColorAttributeName:[UIColor colorWithWhite:.58 alpha:1],
                      NSFontAttributeName:[UIFont monospacedSystemFontOfSize:12.5 weight:UIFontWeightMedium]}];
     
     NSString *savedKey = [[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey];
@@ -1474,9 +1474,9 @@ static void ZENApplyModernButton(UIButton *btn) {
 
     UIButton*pasteBtn=[UIButton buttonWithType:UIButtonTypeSystem];pasteBtn.translatesAutoresizingMaskIntoConstraints=NO;
     [pasteBtn setTitle:@"PASTE" forState:0];
-    [pasteBtn setTitleColor:[UIColor colorWithRed:1.0 green:0.4 blue:0.55 alpha:1.0] forState:0];
+    [pasteBtn setTitleColor:ZENRed forState:0];
     pasteBtn.titleLabel.font=[UIFont monospacedSystemFontOfSize:10.5 weight:UIFontWeightBold];
-    pasteBtn.backgroundColor=[UIColor colorWithRed:1.0 green:0.15 blue:0.3 alpha:0.15];
+    pasteBtn.backgroundColor=[ZENRed colorWithAlphaComponent:0.08];
     pasteBtn.layer.cornerRadius=8;
     [pasteBtn addTarget:self action:@selector(pasteKey) forControlEvents:UIControlEventTouchUpInside];
     [inBox addSubview:pasteBtn];
@@ -1502,25 +1502,6 @@ static void ZENApplyModernButton(UIButton *btn) {
         [visibleGuide.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [visibleGuide.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]
     ]];
-    UIButton *kbEnter=[UIButton buttonWithType:UIButtonTypeSystem];
-    kbEnter.translatesAutoresizingMaskIntoConstraints=NO;
-    [kbEnter setTitle:@"ENTER" forState:UIControlStateNormal];
-    [kbEnter setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    kbEnter.titleLabel.font=[UIFont systemFontOfSize:14 weight:UIFontWeightBlack];
-    kbEnter.backgroundColor=ZENRed;
-    kbEnter.layer.cornerRadius=14;
-    kbEnter.layer.shadowColor=ZENRed.CGColor;
-    kbEnter.layer.shadowOpacity=.20;
-    kbEnter.layer.shadowRadius=10;
-    kbEnter.layer.shadowOffset=CGSizeZero;
-    [kbEnter addTarget:self action:@selector(activateFromKeyboard) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:kbEnter];
-    [NSLayoutConstraint activateConstraints:@[
-        [kbEnter.centerXAnchor constraintEqualToAnchor:visibleGuide.centerXAnchor],
-        [kbEnter.centerYAnchor constraintEqualToAnchor:visibleGuide.centerYAnchor],
-        [kbEnter.widthAnchor constraintEqualToConstant:150],
-        [kbEnter.heightAnchor constraintEqualToConstant:48]
-    ]];
     
     _msg=[UILabel new];_msg.translatesAutoresizingMaskIntoConstraints=NO;
     _msg.textAlignment=NSTextAlignmentCenter;_msg.font=[UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightBold];
@@ -1532,11 +1513,11 @@ static void ZENApplyModernButton(UIButton *btn) {
     UILabel*foot=[UILabel new];foot.translatesAutoresizingMaskIntoConstraints=NO;
     foot.text=@"STATUS: ENCRYPTED  •  TLS-AES256  •  1-DEVICE SECURE";
     foot.font=[UIFont monospacedSystemFontOfSize:8.5 weight:UIFontWeightBold];
-    foot.textColor=[UIColor colorWithWhite:1 alpha:0.45];foot.textAlignment=NSTextAlignmentCenter;
+    foot.textColor=[UIColor colorWithWhite:0.34 alpha:1.0];foot.textAlignment=NSTextAlignmentCenter;
     
     UIView*footBadge=ZENGlassView(14);footBadge.translatesAutoresizingMaskIntoConstraints=NO;
-    footBadge.backgroundColor=[UIColor colorWithRed:0.12 green:0.02 blue:0.04 alpha:0.75];
-    footBadge.layer.cornerRadius=14;footBadge.layer.borderColor=[UIColor colorWithRed:1.0 green:0.25 blue:0.4 alpha:0.35].CGColor;
+    footBadge.backgroundColor=[UIColor colorWithRed:1.0 green:0.94 blue:0.95 alpha:1.0];
+    footBadge.layer.cornerRadius=14;footBadge.layer.borderColor=[ZENRed colorWithAlphaComponent:0.24].CGColor;
     footBadge.layer.borderWidth=0.8;
     [footBadge addSubview:foot];
     [self.view addSubview:footBadge];
@@ -1595,7 +1576,7 @@ static void ZENApplyModernButton(UIButton *btn) {
         [_sp.centerYAnchor constraintEqualToAnchor:_btn.centerYAnchor],
         
         [footBadge.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [footBadge.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-14],
+        [footBadge.topAnchor constraintEqualToAnchor:_msg.bottomAnchor constant:12],
         
         [foot.topAnchor constraintEqualToAnchor:footBadge.topAnchor constant:7],
         [foot.bottomAnchor constraintEqualToAnchor:footBadge.bottomAnchor constant:-7],
