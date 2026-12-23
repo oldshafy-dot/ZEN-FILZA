@@ -4258,8 +4258,6 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [infoCard.topAnchor constraintEqualToAnchor:cacheCard.bottomAnchor constant:12],
         [infoCard.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
         [infoCard.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-        [infoCard.bottomAnchor constraintEqualToAnchor:accountActionsTitle.topAnchor constant:-12],
-
         [accountActionsTitle.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:4],
         [accountActionsTitle.topAnchor constraintEqualToAnchor:infoCard.bottomAnchor constant:16],
 
