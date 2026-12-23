@@ -1,8 +1,8 @@
 #import <UIKit/UIKit.h>
-#import "ZXSecurity.h"
+#import "ZENSecurity.h"
 
 int main(int argc, char *argv[]) {
-    ZXEnforceAntiTamper();
+    ZENEnforceAntiTamper();
     @autoreleasepool {
         return UIApplicationMain(argc, argv, nil, @"AppDelegate");
     }
