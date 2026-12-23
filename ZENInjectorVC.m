@@ -1008,7 +1008,7 @@ static void ZENSyncRemoteMedia(ZENConfig *c) {
 -(void)setStatus:(NSString*)st color:(UIColor*)c{
     self.statusLbl.text=st;self.statusLbl.textColor=c?:ZENGray;
     BOOL injected=[st.uppercaseString containsString:@"INJECTED"];
-    if(injected){ self.injectBtn.backgroundColor=[ZENGreen colorWithAlphaComponent:.12]; self.injectBtn.layer.borderColor=[ZENGreen colorWithAlphaComponent:.80].CGColor; [self.injectBtn setTitleColor:ZENGreen forState:UIControlStateNormal]; self.injectBtn.layer.shadowColor=ZENGreen.CGColor; self.injectBtn.layer.shadowRadius=7; self.injectBtn.layer.shadowOpacity=.22; [self.injectBtn setTitle:@"INJECTED" forState:UIControlStateNormal]; }
+    if(injected){ self.sw.on = YES; self.injectBtn.backgroundColor=[ZENGreen colorWithAlphaComponent:.12]; self.injectBtn.layer.borderColor=[ZENGreen colorWithAlphaComponent:.80].CGColor; [self.injectBtn setTitleColor:ZENGreen forState:UIControlStateNormal]; self.injectBtn.layer.shadowColor=ZENGreen.CGColor; self.injectBtn.layer.shadowRadius=7; self.injectBtn.layer.shadowOpacity=.22; [self.injectBtn setTitle:@"INJECTED" forState:UIControlStateNormal]; }
     else if(!self.sw.isOn){ self.injectBtn.backgroundColor=[ZENRed colorWithAlphaComponent:.08]; self.injectBtn.layer.borderColor=[ZENRed colorWithAlphaComponent:.65].CGColor; [self.injectBtn setTitleColor:ZENRed forState:UIControlStateNormal]; [self.injectBtn setTitle:@"INJECT" forState:UIControlStateNormal]; self.injectBtn.layer.shadowOpacity=0; }
     if (self.sw.isOn) {
         _accentStrip.backgroundColor = ZENGreen;
@@ -1028,7 +1028,11 @@ static void ZENSyncRemoteMedia(ZENConfig *c) {
         _card.layer.shadowColor = [UIColor colorWithRed:0.98 green:0.12 blue:0.30 alpha:0.55].CGColor;
     }
 }
--(void)injectTap:(UIButton*)b{if(self.onToggle&&self.injectBtn.enabled)self.onToggle(YES);}
+-(void)injectTap:(UIButton*)b{
+    if(!self.onToggle || !self.injectBtn.enabled) return;
+    BOOL injected = [self.injectBtn.titleLabel.text.uppercaseString containsString:@"INJECTED"];
+    self.onToggle(!injected);
+}
 -(void)swCh:(UISwitch*)s{if(self.onToggle)self.onToggle(s.isOn);}
 @end
 
@@ -2472,7 +2476,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 }
 -(void)viewDidLoad{
     [super viewDidLoad];_tab=0;self.view.backgroundColor=ZENBg;
-    if(!self.selectedGameMode) self.selectedGameMode = @"FFTH";
+    self.selectedGameMode = nil;
     [self buildBackground];[self buildUI];[self loadConfig];
     ZENPrewarmContainersAsync();
     [self sendUsagePing:0];
@@ -3107,6 +3111,10 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     }
 }
 
+-(void)openOfficialChannel {
+    NSURL *url = [NSURL URLWithString:@"https://t.me/zenpanels"];
+    if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+}
 -(void)selectGameModeTap:(UIButton*)btn{
     if (btn.tag == 100) {
         self.selectedGameMode = @"FFTH";
@@ -3964,6 +3972,19 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     _modeBadgeLbl.textAlignment = NSTextAlignmentCenter;
     [typePill addSubview:_modeBadgeLbl];
 
+    // Official channel button
+    UIButton *channelBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    channelBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    channelBtn.backgroundColor = UIColor.whiteColor;
+    channelBtn.layer.cornerRadius = 11;
+    channelBtn.layer.borderWidth = 0.9;
+    channelBtn.layer.borderColor = [ZENRed colorWithAlphaComponent:0.65].CGColor;
+    [channelBtn setTitle:@"OFFICIAL CHANNEL" forState:UIControlStateNormal];
+    [channelBtn setTitleColor:ZENRed forState:UIControlStateNormal];
+    channelBtn.titleLabel.font = [UIFont systemFontOfSize:9.5 weight:UIFontWeightBlack];
+    [channelBtn addTarget:self action:@selector(openOfficialChannel) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:channelBtn];
+
     // Section Header
     UIView*accentBar=[UIView new];accentBar.translatesAutoresizingMaskIntoConstraints=NO;
     accentBar.backgroundColor=ZENRed;accentBar.layer.cornerRadius=1.5;
@@ -4060,12 +4081,16 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [typePill.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [typePill.widthAnchor constraintEqualToConstant:190],
         [typePill.heightAnchor constraintEqualToConstant:30],
+        [channelBtn.topAnchor constraintEqualToAnchor:typePill.bottomAnchor constant:7],
+        [channelBtn.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [channelBtn.widthAnchor constraintEqualToConstant:150],
+        [channelBtn.heightAnchor constraintEqualToConstant:24],
         [_modeBadgeLbl.leadingAnchor constraintEqualToAnchor:typePill.leadingAnchor constant:14],
         [_modeBadgeLbl.trailingAnchor constraintEqualToAnchor:typePill.trailingAnchor constant:-14],
         [_modeBadgeLbl.centerYAnchor constraintEqualToAnchor:typePill.centerYAnchor],
         
         [accentBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:18],
-        [accentBar.topAnchor constraintEqualToAnchor:typePill.bottomAnchor constant:10],
+        [accentBar.topAnchor constraintEqualToAnchor:channelBtn.bottomAnchor constant:7],
         [accentBar.widthAnchor constraintEqualToConstant:3],
         [accentBar.heightAnchor constraintEqualToConstant:14],
         
@@ -4101,7 +4126,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 
 -(void)refreshModeLabels {
     BOOL isMax = [self.selectedGameMode isEqualToString:@"FFMAX"];
-    _modeBadgeLbl.text = isMax ? @"FREE FIRE MAX" : @"FREE FIRE";
+    _modeBadgeLbl.text = self.selectedGameMode.length ? (isMax ? @"FREE FIRE MAX" : @"FREE FIRE") : @"SELECT TARGET";
     _modeBadgeLbl.textColor=ZENRed;
     if (_cleanCacheBtn) {
         [_cleanCacheBtn setTitle:(isMax ? @"CLEAR FF MAX CACHE" : @"CLEAR FF NORMAL CACHE") forState:0];
