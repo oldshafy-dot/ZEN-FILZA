@@ -6,9 +6,9 @@
     <key>CFBundleIdentifier</key>
     <string>com.giGzw.xpCCm</string>
     <key>CFBundleDisplayName</key>
-    <string>JESTER EXTERNAL</string>
+    <string>ZEN PROXY</string>
     <key>CFBundleName</key>
-    <string>JESTER EXTERNAL</string>
+    <string>ZEN PROXY</string>
     <key>CFBundleIconFiles</key>
     <array>
         <string>AppIcon60x60</string>
@@ -82,7 +82,7 @@
     </array>
     <key>BGTaskSchedulerPermittedIdentifiers</key>
     <array>
-        <string>com.jester.external.refresh</string>
+        <string>com.zen.proxy.refresh</string>
     </array>
     <key>NSAppTransportSecurity</key>
     <dict>
