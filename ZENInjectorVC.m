@@ -898,13 +898,13 @@ static void ZENSyncRemoteMedia(ZENConfig *c) {
     _name = [UILabel new];
     _name.translatesAutoresizingMaskIntoConstraints = NO;
     _name.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
-    _name.textColor = UIColor.whiteColor;
+    _name.textColor = [UIColor colorWithWhite:0.04 alpha:1.0];
     [_card addSubview:_name];UIImageView*slotLogo=[UIImageView new];slotLogo.translatesAutoresizingMaskIntoConstraints=NO;slotLogo.image=ZENLogoImage();slotLogo.contentMode=UIViewContentModeScaleAspectFit;slotLogo.alpha=.10;[_card addSubview:slotLogo];
     
     _desc = [UILabel new];
     _desc.translatesAutoresizingMaskIntoConstraints = NO;
     _desc.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
-    _desc.textColor = [UIColor colorWithWhite:0.65 alpha:1.0];
+    _desc.textColor = [UIColor colorWithWhite:0.35 alpha:1.0];
     [_card addSubview:_desc];
     
     self.statusLbl = [UILabel new];
@@ -978,7 +978,7 @@ static void ZENSyncRemoteMedia(ZENConfig *c) {
     _name.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBlack];
     _desc.text = s.desc;
     _desc.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightSemibold];
-    _desc.textColor = [UIColor colorWithWhite:0.62 alpha:1.0];
+    _desc.textColor = [UIColor colorWithWhite:0.35 alpha:1.0];
     self.sw.on = NO;
     self.sw.enabled = !s.locked;
     self.sw.alpha = s.locked ? 0.30 : 1.0;
@@ -1070,7 +1070,7 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     [self.sw addTarget:self action:@selector(swCh:) forControlEvents:UIControlEventValueChanged];[_card addSubview:self.sw];
     _photo=[UIImageView new];_photo.translatesAutoresizingMaskIntoConstraints=NO;
     _photo.contentMode=UIViewContentModeScaleAspectFit;_photo.clipsToBounds=YES;
-    _photo.layer.cornerRadius=10;_photo.backgroundColor=[UIColor colorWithWhite:.05 alpha:1];[_card addSubview:_photo];
+    _photo.layer.cornerRadius=10;_photo.backgroundColor=UIColor.whiteColor;[_card addSubview:_photo];
     [NSLayoutConstraint activateConstraints:@[
         [_card.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:4],
         [_card.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-4],
@@ -2695,7 +2695,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     headerTitle.translatesAutoresizingMaskIntoConstraints = NO;
     headerTitle.text = @"ZEN";
     headerTitle.font = [UIFont systemFontOfSize:22 weight:UIFontWeightBlack];
-    headerTitle.textColor = UIColor.whiteColor;
+    headerTitle.textColor = [UIColor colorWithWhite:0.04 alpha:1.0];
     [content addSubview:headerTitle];
     
     UILabel *headerSub = [UILabel new];
@@ -2721,7 +2721,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     
     UIView *card1 = ZENGlassView(18);
     card1.translatesAutoresizingMaskIntoConstraints = NO;
-    card1.backgroundColor = [UIColor colorWithRed:0.06 green:0.02 blue:0.035 alpha:0.92];
+    card1.backgroundColor = UIColor.whiteColor;
     [content addSubview:card1];
     
     BOOL isDevSupported = NO;
@@ -2788,7 +2788,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     
     UIView *card2 = ZENGlassView(18);
     card2.translatesAutoresizingMaskIntoConstraints = NO;
-    card2.backgroundColor = [UIColor colorWithRed:0.06 green:0.02 blue:0.035 alpha:0.92];
+    card2.backgroundColor = UIColor.whiteColor;
     [content addSubview:card2];
     
     UIView *licRow = [self createAccountRowWithIcon:@"calendar" title:@"Expiry" rightValue:expiresAt];
@@ -2812,7 +2812,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     
     UIView *card3 = ZENGlassView(18);
     card3.translatesAutoresizingMaskIntoConstraints = NO;
-    card3.backgroundColor = [UIColor colorWithRed:0.06 green:0.02 blue:0.035 alpha:0.92];
+    card3.backgroundColor = UIColor.whiteColor;
     [content addSubview:card3];
     
     UIView *appRow1 = [self createAccountRowWithIcon:@"info.circle" title:@"Name" rightValue:@"ZEN"];
@@ -3723,18 +3723,18 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     bg.alpha = 0; bg.tag = 9876;
 
     UIView *card = [UIView new]; card.translatesAutoresizingMaskIntoConstraints = NO;
-    card.backgroundColor = [UIColor colorWithRed:0.08 green:0.015 blue:0.025 alpha:0.98];
+    card.backgroundColor = UIColor.whiteColor;
     card.layer.cornerRadius = 22; card.layer.borderWidth = 1.4; card.layer.borderColor = ZENRed.CGColor;
     card.layer.shadowColor = ZENRed.CGColor; card.layer.shadowRadius = 22; card.layer.shadowOpacity = 0.50; card.layer.shadowOffset = CGSizeZero;
     [bg addSubview:card];
 
     UILabel *tLbl = [UILabel new]; tLbl.translatesAutoresizingMaskIntoConstraints = NO;
     tLbl.text = title; tLbl.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBlack];
-    tLbl.textColor = UIColor.whiteColor; tLbl.textAlignment = NSTextAlignmentCenter;
+    tLbl.textColor = [UIColor colorWithWhite:0.04 alpha:1.0]; tLbl.textAlignment = NSTextAlignmentCenter;
     [card addSubview:tLbl];
 
     UITextView *tv = [UITextView new]; tv.translatesAutoresizingMaskIntoConstraints = NO;
-    tv.backgroundColor = [UIColor colorWithRed:0.04 green:0.008 blue:0.015 alpha:0.9];
+    tv.backgroundColor = [UIColor colorWithWhite:0.97 alpha:1.0];
     tv.layer.cornerRadius = 14; tv.layer.borderWidth = 0.8; tv.layer.borderColor = [ZENRed colorWithAlphaComponent:0.4].CGColor;
     tv.textColor = [UIColor colorWithWhite:0.92 alpha:1.0];
     tv.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightMedium];
@@ -4384,7 +4384,7 @@ static void ZENShowTopBannerNotification(NSString *title, NSString *body) {
         CGFloat topInset = win.safeAreaInsets.top > 10 ? win.safeAreaInsets.top + 4 : 18;
         CGFloat w = win.bounds.size.width - 24;
         UIView *banner = [[UIView alloc] initWithFrame:CGRectMake(12, -110, w, 74)];
-        banner.backgroundColor = [UIColor colorWithRed:0.08 green:0.02 blue:0.03 alpha:0.96];
+        banner.backgroundColor = UIColor.whiteColor;
         banner.layer.cornerRadius = 18;
         banner.layer.borderWidth = 1.0;
         banner.layer.borderColor = [UIColor colorWithRed:0.92 green:0.12 blue:0.22 alpha:0.75].CGColor;
@@ -4403,20 +4403,20 @@ static void ZENShowTopBannerNotification(NSString *title, NSString *body) {
         UILabel *tL = [[UILabel alloc] initWithFrame:CGRectMake(66, 13, w - 122, 20)];
         tL.text = title.length ? title : @"ZEN";
         tL.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
-        tL.textColor = UIColor.whiteColor;
+        tL.textColor = [UIColor colorWithWhite:0.04 alpha:1.0];
         [banner addSubview:tL];
 
         UILabel *nowL = [[UILabel alloc] initWithFrame:CGRectMake(w - 52, 14, 40, 16)];
         nowL.text = @"now";
         nowL.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
-        nowL.textColor = [UIColor colorWithWhite:0.65 alpha:1.0];
+        nowL.textColor = [UIColor colorWithWhite:0.38 alpha:1.0];
         nowL.textAlignment = NSTextAlignmentRight;
         [banner addSubview:nowL];
 
         UILabel *bL = [[UILabel alloc] initWithFrame:CGRectMake(66, 33, w - 78, 30)];
         bL.text = body;
         bL.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightRegular];
-        bL.textColor = [UIColor colorWithWhite:0.88 alpha:1.0];
+        bL.textColor = [UIColor colorWithWhite:0.12 alpha:1.0];
         bL.numberOfLines = 2;
         [banner addSubview:bL];
 
@@ -4505,20 +4505,20 @@ static BOOL ZENShownChannelGate = NO;
     UIView *bg = [[UIView alloc] initWithFrame:self.view.bounds];
     bg.backgroundColor = [UIColor colorWithWhite:0 alpha:0.82]; bg.alpha = 0; bg.tag = 9899;
     UIView *card = [UIView new]; card.translatesAutoresizingMaskIntoConstraints = NO;
-    card.backgroundColor = [UIColor colorWithRed:0.08 green:0.015 blue:0.025 alpha:0.98];
+    card.backgroundColor = UIColor.whiteColor;
     card.layer.cornerRadius = 22; card.layer.borderWidth = 1.4; card.layer.borderColor = ZENRed.CGColor;
     card.layer.shadowColor = ZENRed.CGColor; card.layer.shadowRadius = 22; card.layer.shadowOpacity = 0.55; card.layer.shadowOffset = CGSizeZero;
     [bg addSubview:card];
 
     UILabel *tLbl = [UILabel new]; tLbl.translatesAutoresizingMaskIntoConstraints = NO;
     tLbl.text = @"JOIN OFFICIAL CHANNEL"; tLbl.font = [UIFont systemFontOfSize:17 weight:UIFontWeightBlack];
-    tLbl.textColor = UIColor.whiteColor; tLbl.textAlignment = NSTextAlignmentCenter;
+    tLbl.textColor = [UIColor colorWithWhite:0.04 alpha:1.0]; tLbl.textAlignment = NSTextAlignmentCenter;
     [card addSubview:tLbl];
 
     UILabel *mLbl = [UILabel new]; mLbl.translatesAutoresizingMaskIntoConstraints = NO;
     mLbl.text = @"Join our official WhatsApp Channel for updates, configs & support.";
     mLbl.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
-    mLbl.textColor = [UIColor colorWithWhite:0.86 alpha:1.0]; mLbl.textAlignment = NSTextAlignmentCenter; mLbl.numberOfLines = 0;
+    mLbl.textColor = [UIColor colorWithWhite:0.16 alpha:1.0]; mLbl.textAlignment = NSTextAlignmentCenter; mLbl.numberOfLines = 0;
     [card addSubview:mLbl];
 
     UIButton *joinBtn = [UIButton buttonWithType:UIButtonTypeSystem]; joinBtn.translatesAutoresizingMaskIntoConstraints = NO;
@@ -4566,15 +4566,15 @@ static BOOL ZENShownChannelGate = NO;
     UIView *bg = [[UIView alloc] initWithFrame:self.view.bounds];
     bg.backgroundColor = [UIColor colorWithWhite:0 alpha:0.78]; bg.alpha = 0; bg.tag = 9888;
     UIView *card = [UIView new]; card.translatesAutoresizingMaskIntoConstraints = NO;
-    card.backgroundColor = [UIColor colorWithRed:0.08 green:0.015 blue:0.025 alpha:0.98];
+    card.backgroundColor = UIColor.whiteColor;
     card.layer.cornerRadius = 22; card.layer.borderWidth = 1.4; card.layer.borderColor = ZENRed.CGColor;
     [bg addSubview:card];
     UILabel *tLbl = [UILabel new]; tLbl.translatesAutoresizingMaskIntoConstraints = NO;
     tLbl.text = title; tLbl.font = [UIFont systemFontOfSize:17 weight:UIFontWeightBlack];
-    tLbl.textColor = UIColor.whiteColor; tLbl.textAlignment = NSTextAlignmentCenter; [card addSubview:tLbl];
+    tLbl.textColor = [UIColor colorWithWhite:0.04 alpha:1.0]; tLbl.textAlignment = NSTextAlignmentCenter; [card addSubview:tLbl];
     UITextView *tv = [UITextView new]; tv.translatesAutoresizingMaskIntoConstraints = NO;
-    tv.backgroundColor = [UIColor colorWithRed:0.04 green:0.008 blue:0.015 alpha:0.9];
-    tv.layer.cornerRadius = 14; tv.textColor = [UIColor colorWithWhite:0.94 alpha:1.0];
+    tv.backgroundColor = [UIColor colorWithWhite:0.97 alpha:1.0];
+    tv.layer.cornerRadius = 14; tv.textColor = [UIColor colorWithWhite:0.05 alpha:1.0];
     tv.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightMedium];
     tv.text = body; tv.editable = NO; tv.textContainerInset = UIEdgeInsetsMake(12, 12, 12, 12); [card addSubview:tv];
     UIButton *okBtn = [UIButton buttonWithType:UIButtonTypeSystem]; okBtn.translatesAutoresizingMaskIntoConstraints = NO;
@@ -4735,7 +4735,7 @@ static BOOL ZENShownChannelGate = NO;
     // Glass Card Message Box (Photo 2 design)
     UIView *card = ZENGlassView(16);
     card.translatesAutoresizingMaskIntoConstraints = NO;
-    card.backgroundColor = [UIColor colorWithRed:0.08 green:0.02 blue:0.03 alpha:0.85];
+    card.backgroundColor = UIColor.whiteColor;
     card.layer.borderColor = [UIColor colorWithRed:0.95 green:0.1 blue:0.25 alpha:0.45].CGColor;
     card.layer.borderWidth = 1.0;
     [self.view addSubview:card];
@@ -4961,7 +4961,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
 
 -(void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithRed:0.04 green:0.01 blue:0.02 alpha:1.0];
+    self.view.backgroundColor = UIColor.whiteColor;
     ZENAddModernBackground(self.view);
     ZENAddFallingParticles(self.view);
     [self buildGateUI];
@@ -5017,7 +5017,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     _titleLbl.translatesAutoresizingMaskIntoConstraints = NO;
     _titleLbl.text = @"FILE ACCESS REQUIRED";
     _titleLbl.font = [UIFont systemFontOfSize:19 weight:UIFontWeightHeavy];
-    _titleLbl.textColor = UIColor.whiteColor;
+    _titleLbl.textColor = [UIColor colorWithWhite:0.04 alpha:1.0];
     _titleLbl.textAlignment = NSTextAlignmentCenter;
     _titleLbl.numberOfLines = 0;
     [_card addSubview:_titleLbl];
@@ -5193,7 +5193,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
 -(void)runAutoScan {
     _hasScannedOnce = YES;
     _titleLbl.text = @"SCANNING DEVICE...";
-    _titleLbl.textColor = UIColor.whiteColor;
+    _titleLbl.textColor = [UIColor colorWithWhite:0.04 alpha:1.0];
     _subLbl.text = @"Auto-scanning Filza, 3105, WQFiles, ESign & GBox...";
     _mainBtn.enabled = NO;
 
@@ -5335,7 +5335,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
 -(void)scanFolderURL:(NSURL *)rootURL {
     _hasScannedOnce = YES;
     _titleLbl.text = @"SCANNING FILES...";
-    _titleLbl.textColor = UIColor.whiteColor;
+    _titleLbl.textColor = [UIColor colorWithWhite:0.04 alpha:1.0];
     _subLbl.text = @"Scanning On My iPhone, ESign, GBox, DocumentsApp & cz.kolbi.wqfiles...";
     _mainBtn.enabled = NO;
 
@@ -5427,7 +5427,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
 
     // Full Dark-Red Glass HUD Loading Card
     UIView *loadCard = [UIView new]; loadCard.translatesAutoresizingMaskIntoConstraints = NO;
-    loadCard.backgroundColor = [UIColor colorWithRed:0.065 green:0.012 blue:0.02 alpha:0.92];
+    loadCard.backgroundColor = UIColor.whiteColor;
     loadCard.layer.cornerRadius = 26;
     loadCard.layer.borderWidth = 1.2;
     loadCard.layer.borderColor = [ZENRed colorWithAlphaComponent:0.55].CGColor;
@@ -5438,7 +5438,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     [loader addSubview:loadCard];
 
     UIView *loadRing = [UIView new]; loadRing.translatesAutoresizingMaskIntoConstraints = NO;
-    loadRing.backgroundColor = [UIColor colorWithRed:0.12 green:0.015 blue:0.025 alpha:0.95];
+    loadRing.backgroundColor = UIColor.whiteColor;
     loadRing.layer.cornerRadius = 46;
     loadRing.layer.borderWidth = 1.8;
     loadRing.layer.borderColor = ZENRed.CGColor;
@@ -5470,7 +5470,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     UILabel *sub = [UILabel new]; sub.translatesAutoresizingMaskIntoConstraints = NO;
     sub.text = @"Initializing Crimson Engine...";
     sub.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
-    sub.textColor = [UIColor colorWithWhite:0.78 alpha:1.0];
+    sub.textColor = [UIColor colorWithWhite:0.16 alpha:1.0];
     sub.textAlignment = NSTextAlignmentCenter;
     [loadCard addSubview:sub];
 
@@ -5481,7 +5481,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     [loadCard addSubview:pctLbl];
 
     UIView *pTrack = [UIView new]; pTrack.translatesAutoresizingMaskIntoConstraints = NO;
-    pTrack.backgroundColor = [UIColor colorWithRed:0.16 green:0.02 blue:0.04 alpha:0.95];
+    pTrack.backgroundColor = [UIColor colorWithWhite:0.94 alpha:1.0];
     pTrack.layer.cornerRadius = 4.5; pTrack.clipsToBounds = YES;
     pTrack.layer.borderWidth = 0.8; pTrack.layer.borderColor = [ZENRed colorWithAlphaComponent:0.40].CGColor;
     [loadCard addSubview:pTrack];
@@ -5501,7 +5501,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     UILabel *devLoad = [UILabel new]; devLoad.translatesAutoresizingMaskIntoConstraints = NO;
     devLoad.text = [NSString stringWithFormat:@"iOS %@  •  SECURE SANDBOX", osVer];
     devLoad.font = [UIFont monospacedSystemFontOfSize:9 weight:UIFontWeightBold];
-    devLoad.textColor = [UIColor colorWithWhite:0.48 alpha:1.0];
+    devLoad.textColor = [UIColor colorWithWhite:0.38 alpha:1.0];
     devLoad.textAlignment = NSTextAlignmentCenter;
     [loadCard addSubview:devLoad];
 
@@ -5624,13 +5624,13 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
 
 -(void)showBlockingGateWithTitle:(NSString*)title message:(NSString*)message canRetry:(BOOL)canRetry {
     UIView *uv = [[UIView alloc] initWithFrame:self.view.bounds];
-    uv.backgroundColor = [UIColor colorWithRed:0.04 green:0.01 blue:0.02 alpha:1.0];
+    uv.backgroundColor = UIColor.whiteColor;
     uv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     ZENAddModernBackground(uv);
     ZENAddFallingParticles(uv);
 
     UIView *card = [UIView new]; card.translatesAutoresizingMaskIntoConstraints = NO;
-    card.backgroundColor = [UIColor colorWithRed:0.08 green:0.015 blue:0.025 alpha:0.95];
+    card.backgroundColor = UIColor.whiteColor;
     card.layer.cornerRadius = 24; card.layer.borderWidth = 1.4; card.layer.borderColor = ZENRed.CGColor;
     card.layer.shadowColor = ZENRed.CGColor; card.layer.shadowRadius = 22; card.layer.shadowOpacity = 0.45; card.layer.shadowOffset = CGSizeZero;
     [uv addSubview:card];
@@ -5641,12 +5641,12 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
 
     UILabel *t = [UILabel new]; t.translatesAutoresizingMaskIntoConstraints = NO;
     t.text = title; t.font = [UIFont systemFontOfSize:19 weight:UIFontWeightBlack];
-    t.textColor = UIColor.whiteColor; t.textAlignment = NSTextAlignmentCenter;
+    t.textColor = [UIColor colorWithWhite:0.04 alpha:1.0]; t.textAlignment = NSTextAlignmentCenter;
     [card addSubview:t];
 
     UILabel *m = [UILabel new]; m.translatesAutoresizingMaskIntoConstraints = NO;
     m.text = message; m.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
-    m.textColor = [UIColor colorWithWhite:0.78 alpha:1.0]; m.textAlignment = NSTextAlignmentCenter; m.numberOfLines = 0;
+    m.textColor = [UIColor colorWithWhite:0.16 alpha:1.0]; m.textAlignment = NSTextAlignmentCenter; m.numberOfLines = 0;
     [card addSubview:m];
 
     [self.view addSubview:uv];
@@ -5690,13 +5690,13 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
 }
 -(void)showUnsupportedDeviceScreen {
     UIView *uv = [[UIView alloc] initWithFrame:self.view.bounds];
-    uv.backgroundColor = [UIColor colorWithRed:0.04 green:0.01 blue:0.02 alpha:1.0];
+    uv.backgroundColor = UIColor.whiteColor;
     uv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     ZENAddModernBackground(uv);
     ZENAddFallingParticles(uv);
 
     UIView *card = [UIView new]; card.translatesAutoresizingMaskIntoConstraints = NO;
-    card.backgroundColor = [UIColor colorWithRed:0.08 green:0.015 blue:0.025 alpha:0.95];
+    card.backgroundColor = UIColor.whiteColor;
     card.layer.cornerRadius = 24; card.layer.borderWidth = 1.4; card.layer.borderColor = ZENRed.CGColor;
     card.layer.shadowColor = ZENRed.CGColor; card.layer.shadowRadius = 22; card.layer.shadowOpacity = 0.45; card.layer.shadowOffset = CGSizeZero;
     [uv addSubview:card];
@@ -5707,13 +5707,13 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
 
     UILabel *t = [UILabel new]; t.translatesAutoresizingMaskIntoConstraints = NO;
     t.text = @"DEVICE NOT SUPPORTED"; t.font = [UIFont systemFontOfSize:19 weight:UIFontWeightBlack];
-    t.textColor = UIColor.whiteColor; t.textAlignment = NSTextAlignmentCenter;
+    t.textColor = [UIColor colorWithWhite:0.04 alpha:1.0]; t.textAlignment = NSTextAlignmentCenter;
     [card addSubview:t];
 
     UILabel *m = [UILabel new]; m.translatesAutoresizingMaskIntoConstraints = NO;
     m.text = [NSString stringWithFormat:@"iOS %@ is not supported by ZEN PROXY.\nUpgrade or use a supported iOS version.", [UIDevice currentDevice].systemVersion];
     m.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
-    m.textColor = [UIColor colorWithWhite:0.75 alpha:1.0]; m.textAlignment = NSTextAlignmentCenter; m.numberOfLines = 0;
+    m.textColor = [UIColor colorWithWhite:0.16 alpha:1.0]; m.textAlignment = NSTextAlignmentCenter; m.numberOfLines = 0;
     [card addSubview:m];
 
     [self.view addSubview:uv];
