@@ -5469,6 +5469,13 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     loadRing.layer.shadowOffset = CGSizeZero;
     [loadCard addSubview:loadRing];
 
+    UIImageView *loadLogo = [UIImageView new]; loadLogo.translatesAutoresizingMaskIntoConstraints = NO;
+    loadLogo.contentMode = UIViewContentModeScaleAspectFill;
+    loadLogo.layer.cornerRadius = 35; loadLogo.layer.masksToBounds = YES;
+    loadLogo.image = [UIImage imageNamed:@"app_logo"] ?: [UIImage systemImageNamed:@"crown.fill"];
+    loadLogo.tintColor = ZENRed;
+    [loadRing addSubview:loadLogo];
+
     NSURL *logoVideoURL = [[NSBundle mainBundle] URLForResource:@"ZENLogoVideo" withExtension:@"mp4"];
     AVPlayer *logoPlayer = logoVideoURL ? [AVPlayer playerWithURL:logoVideoURL] : nil;
     if (logoPlayer) {
@@ -5488,12 +5495,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
         }];
         [logoPlayer play];
     } else {
-        UIImageView *loadLogo = [UIImageView new]; loadLogo.translatesAutoresizingMaskIntoConstraints = NO;
-        loadLogo.contentMode = UIViewContentModeScaleAspectFill;
-        loadLogo.layer.cornerRadius = 35; loadLogo.layer.masksToBounds = YES;
-        loadLogo.image = [UIImage imageNamed:@"app_logo"] ?: [UIImage systemImageNamed:@"crown.fill"];
-        loadLogo.tintColor = ZENRed;
-        [loadRing addSubview:loadLogo];
+        loadLogo.hidden = NO;
     }
 
     UILabel *loadBrand = [UILabel new]; loadBrand.translatesAutoresizingMaskIntoConstraints = NO;
