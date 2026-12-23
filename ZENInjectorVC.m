@@ -189,7 +189,7 @@ static void ZENStopSlotSounds(void) {
     if (!_gAudio) return;
     @try {
         for (NSString *k in [_gAudio.allKeys copy]) {
-            if (![k isEqualToString:@"welcome_jester"]) {
+            if (YES) {
                 AVAudioPlayer *prev = _gAudio[k];
                 if (prev.isPlaying) [prev stop];
                 [_gAudio removeObjectForKey:k];
@@ -225,7 +225,7 @@ static void ZENPlay(NSString*n){
     }
     @try {
         if(!_gAudio)_gAudio=[NSMutableDictionary dictionary];
-        if (![n isEqualToString:@"welcome_jester"]) ZENStopSlotSounds();
+        ZENStopSlotSounds();
         NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
         NSString *p = nil;
         for (NSString *ext in @[@"mp3", @"wav"]) {
@@ -1722,7 +1722,7 @@ static void ZENApplyModernButton(UIButton *btn) {
                 [[NSUserDefaults standardUserDefaults] setObject:rawTier forKey:kKeyTier];
                 [[NSUserDefaults standardUserDefaults]synchronize];
                 
-                self->_msg.text=@"> Access Granted: Verified!";self->_msg.textColor=ZENGreen;ZENPlay(@"welcome_jester");
+                self->_msg.text=@"> Access Granted: Verified!";self->_msg.textColor=ZENGreen;ZENPlay(@"Welcome_Baby");
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW,600*NSEC_PER_MSEC),dispatch_get_main_queue(),^{if(self.onAuth)self.onAuth();});
             } else {
                 [self shakeCard];
