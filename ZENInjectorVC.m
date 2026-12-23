@@ -3845,14 +3845,13 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [self showGameModeSelectionWithInitialTab:1];
 }
 -(void)buildUI{
-    // Top Header: ZEN + current target + large Change Target control.
+    // Top Header Bar: Only ZEN PROXY + CHANNEL button
     UIView *brand = [UIView new]; brand.translatesAutoresizingMaskIntoConstraints = NO;
     brand.backgroundColor=UIColor.whiteColor;
     brand.layer.cornerRadius = 18;
     brand.layer.borderWidth = 1.2;
     brand.layer.borderColor = [ZENRed colorWithAlphaComponent:0.55].CGColor;
-    brand.layer.shadowColor=[UIColor colorWithWhite:0 alpha:.14].CGColor;
-    brand.layer.shadowRadius=12; brand.layer.shadowOpacity=.28; brand.layer.shadowOffset=CGSizeZero;
+    brand.layer.shadowColor=[UIColor colorWithWhite:0 alpha:.14].CGColor;brand.layer.shadowRadius=12;brand.layer.shadowOpacity=.28; brand.layer.shadowOffset = CGSizeZero;
     [self.view addSubview:brand];
 
     UIImageView *hIcon = [UIImageView new]; hIcon.translatesAutoresizingMaskIntoConstraints = NO;
@@ -3864,34 +3863,41 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [brand addSubview:hIcon];
 
     UILabel *hTitle = [UILabel new]; hTitle.translatesAutoresizingMaskIntoConstraints = NO;
+    hTitle.userInteractionEnabled = NO;
     NSMutableAttributedString*bAtt=[[NSMutableAttributedString alloc]initWithString:@"ZEN"];
     [bAtt addAttribute:NSForegroundColorAttributeName value:[UIColor colorWithWhite:.04 alpha:1] range:NSMakeRange(0,bAtt.length)];
     [bAtt addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:17.5 weight:UIFontWeightBlack] range:NSMakeRange(0,bAtt.length)];
     [bAtt addAttribute:NSKernAttributeName value:@1.6 range:NSMakeRange(0,bAtt.length)];
     hTitle.attributedText=bAtt;
     hTitle.adjustsFontSizeToFitWidth = YES; hTitle.minimumScaleFactor = 0.72;
+    [hTitle setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    hTitle.layer.shadowColor=ZENRed.CGColor;hTitle.layer.shadowRadius=7;hTitle.layer.shadowOpacity=.28; hTitle.layer.shadowOffset = CGSizeZero;
     [brand addSubview:hTitle];
 
-    UILabel *targetPrefix = [UILabel new]; targetPrefix.translatesAutoresizingMaskIntoConstraints = NO;
-    targetPrefix.text = @"CURRENT TARGET";
-    targetPrefix.font = [UIFont monospacedSystemFontOfSize:8.5 weight:UIFontWeightBold];
-    targetPrefix.textColor = [UIColor colorWithWhite:.45 alpha:1];
-    [brand addSubview:targetPrefix];
+    [NSLayoutConstraint activateConstraints:@[
+        [hIcon.leadingAnchor constraintEqualToAnchor:brand.leadingAnchor constant:12],
+        [hIcon.centerYAnchor constraintEqualToAnchor:brand.centerYAnchor],
+        [hIcon.widthAnchor constraintEqualToConstant:40],
+        [hIcon.heightAnchor constraintEqualToConstant:40],
+        [hTitle.leadingAnchor constraintEqualToAnchor:hIcon.trailingAnchor constant:12],
+        [hTitle.centerYAnchor constraintEqualToAnchor:brand.centerYAnchor],
+        [hTitle.trailingAnchor constraintLessThanOrEqualToAnchor:brand.trailingAnchor constant:-12],
+    ]];
+
+    // Aesthetic non-clickable TYPE :- FF NORMAL pill below ZEN PROXY
+    UIView *typePill = [UIView new]; typePill.translatesAutoresizingMaskIntoConstraints = NO;
+    typePill.userInteractionEnabled=YES;UITapGestureRecognizer*typeTap=[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(showGameModeSelection)];[typePill addGestureRecognizer:typeTap];
+    typePill.backgroundColor=UIColor.whiteColor;
+    typePill.layer.cornerRadius = 12;
+    typePill.layer.borderWidth = 1.0;
+    typePill.layer.borderColor = [ZENRed colorWithAlphaComponent:0.45].CGColor;
+    [self.view addSubview:typePill];
 
     _modeBadgeLbl = [UILabel new];
     _modeBadgeLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    _modeBadgeLbl.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightBlack];
-    _modeBadgeLbl.textAlignment = NSTextAlignmentLeft;
-    _modeBadgeLbl.textColor = ZENRed;
-    [brand addSubview:_modeBadgeLbl];
-
-    UIButton *changeGameBtn=[UIButton buttonWithType:UIButtonTypeSystem];
-    changeGameBtn.translatesAutoresizingMaskIntoConstraints=NO;
-    [changeGameBtn setTitle:@"CHANGE TARGET" forState:UIControlStateNormal];
-    [changeGameBtn setTitleColor:ZENRed forState:UIControlStateNormal];
-    changeGameBtn.titleLabel.font=[UIFont systemFontOfSize:12.5 weight:UIFontWeightBlack];
-    [changeGameBtn addTarget:self action:@selector(showGameModeSelection) forControlEvents:UIControlEventTouchUpInside];
-    [brand addSubview:changeGameBtn];
+    _modeBadgeLbl.font = [UIFont monospacedSystemFontOfSize:10.5 weight:UIFontWeightBlack];
+    _modeBadgeLbl.textAlignment = NSTextAlignmentCenter;
+    [typePill addSubview:_modeBadgeLbl];
 
     // Section Header
     UIView*accentBar=[UIView new];accentBar.translatesAutoresizingMaskIntoConstraints=NO;
@@ -3985,8 +3991,16 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [brand.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:6],
         [brand.heightAnchor constraintEqualToConstant:66],
 
-[accentBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:18],
-        [accentBar.topAnchor constraintEqualToAnchor:brand.bottomAnchor constant:10],
+        [typePill.topAnchor constraintEqualToAnchor:brand.bottomAnchor constant:8],
+        [typePill.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [typePill.widthAnchor constraintEqualToConstant:190],
+        [typePill.heightAnchor constraintEqualToConstant:30],
+        [_modeBadgeLbl.leadingAnchor constraintEqualToAnchor:typePill.leadingAnchor constant:14],
+        [_modeBadgeLbl.trailingAnchor constraintEqualToAnchor:typePill.trailingAnchor constant:-14],
+        [_modeBadgeLbl.centerYAnchor constraintEqualToAnchor:typePill.centerYAnchor],
+        
+        [accentBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:18],
+        [accentBar.topAnchor constraintEqualToAnchor:typePill.bottomAnchor constant:10],
         [accentBar.widthAnchor constraintEqualToConstant:3],
         [accentBar.heightAnchor constraintEqualToConstant:14],
         
