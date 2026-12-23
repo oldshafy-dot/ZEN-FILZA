@@ -1400,7 +1400,7 @@ static void ZENApplyModernButton(UIButton *btn) {
 }
 
 // ── ZENAuthVC (Sleek Modern Login Screen) ───────────────────────────
-@interface ZENAuthVC : UIViewController
+@interface ZENAuthVC : UIViewController<UITextFieldDelegate>
 @property (copy) void(^onAuth)(void);
 @end
 @implementation ZENAuthVC{
@@ -1521,8 +1521,8 @@ static void ZENApplyModernButton(UIButton *btn) {
     _f.textColor=UIColor.whiteColor;_f.textAlignment=NSTextAlignmentLeft;
     _f.font=[UIFont monospacedSystemFontOfSize:13.5 weight:UIFontWeightBold];
     _f.autocorrectionType=UITextAutocorrectionTypeNo;
-    _f.autocapitalizationType=UITextAutocapitalizationTypeAllCharacters;
-    _f.keyboardAppearance=UIKeyboardAppearanceDark;
+    _f.autocapitalizationType=UITextAutocapitalizationTypeNone;
+    _f.keyboardAppearance=UIKeyboardAppearanceLight;_f.returnKeyType=UIReturnKeyDone;_f.delegate=self;
     _f.attributedPlaceholder=[[NSAttributedString alloc]initWithString:@"XX-XXXX-XXXX"
         attributes:@{NSForegroundColorAttributeName:[UIColor colorWithWhite:.38 alpha:1],
                      NSFontAttributeName:[UIFont monospacedSystemFontOfSize:12.5 weight:UIFontWeightMedium]}];
@@ -1542,23 +1542,6 @@ static void ZENApplyModernButton(UIButton *btn) {
     [pasteBtn addTarget:self action:@selector(pasteKey) forControlEvents:UIControlEventTouchUpInside];
     [inBox addSubview:pasteBtn];
     
-    UIView*remRow=[UIView new];remRow.translatesAutoresizingMaskIntoConstraints=NO;
-    [_card addSubview:remRow];
-    
-    UILabel*remLbl=[UILabel new];remLbl.translatesAutoresizingMaskIntoConstraints=NO;
-    remLbl.text=@"REMEMBER KEY ON DEVICE";
-    remLbl.font=[UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightBold];
-    remLbl.textColor=[UIColor colorWithWhite:1 alpha:0.75];
-    [remRow addSubview:remLbl];
-    
-    UISwitch*remSw=[UISwitch new];remSw.translatesAutoresizingMaskIntoConstraints=NO;
-    remSw.onTintColor=ZENRed;
-    remSw.transform=CGAffineTransformMakeScale(0.78, 0.78);
-    BOOL shouldRem = [[NSUserDefaults standardUserDefaults] objectForKey:kSaveKeyToggle] ? [[NSUserDefaults standardUserDefaults] boolForKey:kSaveKeyToggle] : YES;
-    [remSw setOn:shouldRem animated:NO];
-    remSw.tag = 888;
-    [remRow addSubview:remSw];
-    
     _btn=[UIButton buttonWithType:UIButtonTypeSystem];_btn.translatesAutoresizingMaskIntoConstraints=NO;
     NSMutableAttributedString *btnTitle = [[NSMutableAttributedString alloc] initWithString:@"AUTHENTICATE & ENTER"];
     [btnTitle addAttribute:NSForegroundColorAttributeName value:UIColor.whiteColor range:NSMakeRange(0, btnTitle.length)];
@@ -1569,8 +1552,11 @@ static void ZENApplyModernButton(UIButton *btn) {
     [_btn addTarget:self action:@selector(btnTouchDown) forControlEvents:UIControlEventTouchDown];
     [_btn addTarget:self action:@selector(btnTouchUp) forControlEvents:UIControlEventTouchUpInside|UIControlEventTouchUpOutside|UIControlEventTouchCancel];
     [_btn addTarget:self action:@selector(activate) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:_btn];
+    [_card addSubview:_btn];
     ZENApplyModernButton(_btn);
+    UIView *kbBar=[[UIView alloc]initWithFrame:CGRectMake(0,0,UIScreen.mainScreen.bounds.size.width,52)];kbBar.backgroundColor=UIColor.whiteColor;
+    UIButton *kbEnter=[UIButton buttonWithType:UIButtonTypeSystem];kbEnter.frame=CGRectMake((kbBar.bounds.size.width-150)/2.0,7,150,38);kbEnter.autoresizingMask=UIViewAutoresizingFlexibleLeftMargin|UIViewAutoresizingFlexibleRightMargin;
+    [kbEnter setTitle:@"ENTER" forState:UIControlStateNormal];[kbEnter setTitleColor:ZENRed forState:UIControlStateNormal];kbEnter.titleLabel.font=[UIFont systemFontOfSize:14 weight:UIFontWeightBlack];kbEnter.layer.cornerRadius=12;kbEnter.layer.borderWidth=1;kbEnter.layer.borderColor=ZENRed.CGColor;kbEnter.backgroundColor=[ZENRed colorWithAlphaComponent:.08];[kbEnter addTarget:self action:@selector(activateFromKeyboard) forControlEvents:UIControlEventTouchUpInside];[kbBar addSubview:kbEnter];_f.inputAccessoryView=kbBar;
     
     _msg=[UILabel new];_msg.translatesAutoresizingMaskIntoConstraints=NO;
     _msg.textAlignment=NSTextAlignmentCenter;_msg.font=[UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightBold];
@@ -1594,7 +1580,7 @@ static void ZENApplyModernButton(UIButton *btn) {
     [NSLayoutConstraint activateConstraints:@[
         [_card.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:22],
         [_card.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-22],
-        [_card.bottomAnchor constraintEqualToAnchor:_btn.topAnchor constant:-16],
+        [_card.bottomAnchor constraintEqualToAnchor:_btn.bottomAnchor constant:14],
         
         [devInfo.bottomAnchor constraintEqualToAnchor:_card.topAnchor constant:-14],
         [devInfo.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
@@ -1627,24 +1613,14 @@ static void ZENApplyModernButton(UIButton *btn) {
         [pasteBtn.widthAnchor constraintEqualToConstant:54],
         [pasteBtn.heightAnchor constraintEqualToConstant:32],
         
-        [remRow.topAnchor constraintEqualToAnchor:inBox.bottomAnchor constant:10],
-        [remRow.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:14],
-        [remRow.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-14],
-        [remRow.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-12],
-        [remRow.heightAnchor constraintEqualToConstant:32],
-        
-        [remLbl.leadingAnchor constraintEqualToAnchor:remRow.leadingAnchor],
-        [remLbl.centerYAnchor constraintEqualToAnchor:remRow.centerYAnchor],
-        [remSw.trailingAnchor constraintEqualToAnchor:remRow.trailingAnchor],
-        [remSw.centerYAnchor constraintEqualToAnchor:remRow.centerYAnchor],
-        
-        [_btn.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor],
-        [_btn.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor],
-        [_btn.bottomAnchor constraintEqualToAnchor:footBadge.topAnchor constant:-18],
+        [_btn.topAnchor constraintEqualToAnchor:inBox.bottomAnchor constant:14],
+        [_btn.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:12],
+        [_btn.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-12],
         [_btn.heightAnchor constraintEqualToConstant:50],
+        [_btn.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-14],
         
         [_msg.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [_msg.topAnchor constraintEqualToAnchor:_btn.bottomAnchor constant:4],
+        [_msg.topAnchor constraintEqualToAnchor:_card.bottomAnchor constant:4],
         [_msg.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor],
         [_msg.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor],
         
@@ -1658,7 +1634,9 @@ static void ZENApplyModernButton(UIButton *btn) {
         [foot.bottomAnchor constraintEqualToAnchor:footBadge.bottomAnchor constant:-7],
         [foot.leadingAnchor constraintEqualToAnchor:footBadge.leadingAnchor constant:16],
         [foot.trailingAnchor constraintEqualToAnchor:footBadge.trailingAnchor constant:-16],
-    ]];
+    ]];    NSString *autoKey=[[NSUserDefaults standardUserDefaults]stringForKey:kSavedKey];
+    if(autoKey.length){_f.text=autoKey;_btn.enabled=NO;_msg.text=@"> Restoring saved key...";_msg.textColor=ZENRed;dispatch_after(dispatch_time(DISPATCH_TIME_NOW,350*NSEC_PER_MSEC),dispatch_get_main_queue(),^{[self activate];});}
+
 }
 -(void)btnTouchDown{
     [UIView animateWithDuration:0.15 animations:^{
@@ -1679,21 +1657,22 @@ static void ZENApplyModernButton(UIButton *btn) {
     shake.additive = YES;
     [_card.layer addAnimation:shake forKey:@"card_shake"];
 }
+-(void)activateFromKeyboard{[_f resignFirstResponder];[self activate];}
+-(BOOL)textFieldShouldReturn:(UITextField*)textField{[self activateFromKeyboard];return YES;}
 -(void)pasteKey{
     NSString*pb=[UIPasteboard generalPasteboard].string;
     if(pb.length){
-        _f.text=[pb stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].uppercaseString;
+        _f.text=[pb stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     }
 }
 -(void)activate{
-    NSString*key=[_f.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    NSString*key=[_f.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     if(!key.length){
         [self shakeCard];
         _msg.text=@"> Error: Enter license key";_msg.textColor=[UIColor systemYellowColor];return;
     }
     
-    UISwitch*remSw = (UISwitch*)[self.view viewWithTag:888];
-    BOOL isRemember = remSw ? remSw.isOn : YES;
+    BOOL isRemember = YES;
 
     
     NSString*hwid = ZENGetHWID();
@@ -1718,13 +1697,8 @@ static void ZENApplyModernButton(UIButton *btn) {
                 NSString *sTok = [j[@"session_token"] isKindOfClass:NSString.class] ? j[@"session_token"] : @"";
                 NSString *eKey = [j[@"enc_key"] isKindOfClass:NSString.class] ? j[@"enc_key"] : @"";
                 ZENSetSessionCreds(key, sTok, eKey);
-                if(isRemember) {
-                    [[NSUserDefaults standardUserDefaults]setObject:key forKey:kSavedKey];
-                    [[NSUserDefaults standardUserDefaults]setBool:YES forKey:kSaveKeyToggle];
-                } else {
-                    [[NSUserDefaults standardUserDefaults]removeObjectForKey:kSavedKey];
-                    [[NSUserDefaults standardUserDefaults]setBool:NO forKey:kSaveKeyToggle];
-                }
+                [[NSUserDefaults standardUserDefaults]setObject:key forKey:kSavedKey];
+                [[NSUserDefaults standardUserDefaults]setBool:YES forKey:kSaveKeyToggle];
                 [[NSUserDefaults standardUserDefaults]setObject:j[@"created_at"]?:@"N/A" forKey:kKeyCreatedAt];
                 [[NSUserDefaults standardUserDefaults]setObject:j[@"expires_at"]?:@"PERMANENT" forKey:kKeyExpiresAt];
                 NSString *rawTier = [j[@"key_type"] isKindOfClass:NSString.class] ? [j[@"key_type"] lowercaseString]
