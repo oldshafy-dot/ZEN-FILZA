@@ -708,7 +708,7 @@ static BOOL ZENExtractZipFile(NSString *zipPath, NSString *destDir) {
 @interface ZENConfig : NSObject
 @property NSString *version,*telegram,*appName;
 @property NSString *opt1Name,*opt2Name,*opt3Name,*opt4Name,*opt5Name;
-@property NSString *opt1Note,*opt2Note,*bgVideoUrl;
+@property NSString *opt1Note,*opt2Note;
 @property NSDictionary<NSString*,NSString*> *soundUrls;
 @property NSString *rm1Name,*rm2Name,*rm1ffth,*rm1ffmax,*rm2ffth,*rm2ffmax;
 @property NSArray<ZENSlot*>*opt1,*opt2,*opt3,*opt4,*opt5;
@@ -784,7 +784,6 @@ static BOOL ZENExtractZipFile(NSString *zipPath, NSString *destDir) {
         c.opt5Locked=[j[@"option5Locked"]boolValue];
         c.opt1Note=[j[@"option1Note"] isKindOfClass:NSString.class] ? j[@"option1Note"] : @"";
         c.opt2Note=[j[@"option2Note"] isKindOfClass:NSString.class] ? j[@"option2Note"] : @"";
-        c.bgVideoUrl=ZENNormalizeServerURL([j[@"bgVideoUrl"] isKindOfClass:NSString.class] ? (NSString *)j[@"bgVideoUrl"] : @"");
         c.soundUrls=[j[@"sounds"] isKindOfClass:NSDictionary.class] ? j[@"sounds"] : @{};
         NSMutableDictionary *normalizedSounds=[NSMutableDictionary dictionary];
         [c.soundUrls enumerateKeysAndObjectsUsingBlock:^(id k,id v,BOOL *stop){ if([v isKindOfClass:NSString.class]) normalizedSounds[k]=ZENNormalizeServerURL((NSString *)v); }];
@@ -809,23 +808,8 @@ static BOOL ZENExtractZipFile(NSString *zipPath, NSString *destDir) {
 static void ZENSyncRemoteMedia(ZENConfig *c) {
     if (!c) return;
     NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-    if (c.bgVideoUrl.length > 0) {
-        NSString *lastBg = [[NSUserDefaults standardUserDefaults] stringForKey:@"jester_bg_url"] ?: @"";
-        NSString *dest = [docs stringByAppendingPathComponent:@"jester_custom_bg.mp4"];
-        if (![lastBg isEqualToString:c.bgVideoUrl] || ![[NSFileManager defaultManager] fileExistsAtPath:dest]) {
-            NSURL *u = [NSURL URLWithString:c.bgVideoUrl];
-            if (u) {
-                [[[NSURLSession sharedSession] dataTaskWithURL:u completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
-                    if (d.length > 1024 && !e && [d writeToFile:dest atomically:YES]) {
-                        [[NSUserDefaults standardUserDefaults] setObject:c.bgVideoUrl forKey:@"jester_bg_url"];
-                        dispatch_async(dispatch_get_main_queue(), ^{
-                            [[NSNotificationCenter defaultCenter] postNotificationName:@"ZENCustomBGVideoUpdated" object:nil];
-                        });
-                    }
-                }] resume];
-            }
-        }
-    }
+    [[NSFileManager defaultManager] removeItemAtPath:[docs stringByAppendingPathComponent:@"jester_custom_bg.mp4"] error:nil];
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"jester_bg_url"];
     for (NSString *k in c.soundUrls) {
         NSString *uStr = c.soundUrls[k];
         if (![uStr isKindOfClass:NSString.class] || !uStr.length) continue;
@@ -3779,22 +3763,8 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 }
 -(void)syncRemoteMediaFromConfig:(ZENConfig*)c {
     NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-    if (c.bgVideoUrl.length > 0) {
-        NSString *lastBg = [[NSUserDefaults standardUserDefaults] stringForKey:@"jester_bg_url"] ?: @"";
-        if (![lastBg isEqualToString:c.bgVideoUrl]) {
-            NSURL *u = [NSURL URLWithString:c.bgVideoUrl];
-            if (u) {
-                [[ZENSecureSession() dataTaskWithURL:u completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
-                    if (d.length > 1024 && !e) {
-                        NSString *dest = [docs stringByAppendingPathComponent:@"jester_custom_bg.mp4"];
-                        if ([d writeToFile:dest atomically:YES]) {
-                            [[NSUserDefaults standardUserDefaults] setObject:c.bgVideoUrl forKey:@"jester_bg_url"];
-                        }
-                    }
-                }] resume];
-            }
-        }
-    }
+    [[NSFileManager defaultManager] removeItemAtPath:[docs stringByAppendingPathComponent:@"jester_custom_bg.mp4"] error:nil];
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"jester_bg_url"];
     for (NSString *k in c.soundUrls) {
         NSString *uStr = c.soundUrls[k];
         if (![uStr isKindOfClass:NSString.class] || !uStr.length) continue;
