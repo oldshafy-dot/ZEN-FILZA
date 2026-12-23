@@ -171,8 +171,8 @@ static NSString* ZENGetHWID(void) {
 }
 
 #define ZENBg      [UIColor whiteColor]
-#define ZENRed     [UIColor colorWithRed:0.92 green:0.12 blue:0.18 alpha:1]
-#define ZENRedDim  [UIColor colorWithRed:0.92 green:0.12 blue:0.18 alpha:0.10]
+#define ZENRed     [UIColor colorWithRed:0.84 green:0.03 blue:0.08 alpha:1]
+#define ZENRedDim  [UIColor colorWithRed:0.84 green:0.03 blue:0.08 alpha:0.10]
 #define ZENGlass   [UIColor colorWithWhite:0.98 alpha:1]
 #define ZENBorder  [UIColor colorWithWhite:0.86 alpha:1]
 #define ZENGray    [UIColor colorWithWhite:0.34 alpha:1]
@@ -1286,58 +1286,8 @@ static void ZENAddModernBackground(UIView *view) {
 
 // ── Falling Particle Effect (CAEmitterLayer) ───────────────────────
 static void ZENAddFallingParticles(UIView *view) {
-    CAEmitterLayer *emitter = [CAEmitterLayer layer];
-    emitter.emitterPosition = CGPointMake(UIScreen.mainScreen.bounds.size.width / 2.0, -10);
-    emitter.emitterShape  = kCAEmitterLayerLine;
-    emitter.emitterSize   = CGSizeMake(UIScreen.mainScreen.bounds.size.width, 1);
-    emitter.renderMode    = kCAEmitterLayerAdditive;
-
-    // Draw a soft glow circle
-    CGFloat sz = 14;
-    UIGraphicsBeginImageContextWithOptions(CGSizeMake(sz, sz), NO, 0);
-    CGContextRef ctx = UIGraphicsGetCurrentContext();
-    CGContextSetFillColorWithColor(ctx, [UIColor whiteColor].CGColor);
-    CGContextFillEllipseInRect(ctx, CGRectMake(1, 1, sz-2, sz-2));
-    UIImage *dotImg = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-
-    // Red glowing dot cell
-    CAEmitterCell *redDot = [CAEmitterCell emitterCell];
-    redDot.birthRate       = 3.5;
-    redDot.lifetime        = 9.0;
-    redDot.lifetimeRange   = 3.0;
-    redDot.velocity        = 85;
-    redDot.velocityRange   = 50;
-    redDot.emissionLongitude = M_PI;
-    redDot.emissionRange   = 0.18;
-    redDot.scale           = 0.25;
-    redDot.scaleRange      = 0.18;
-    redDot.scaleSpeed      = -0.012;
-    redDot.alphaSpeed      = -0.06;
-    redDot.alphaRange      = 0.4;
-    redDot.color           = [UIColor colorWithRed:0.95 green:0.10 blue:0.28 alpha:0.75].CGColor;
-    redDot.contents        = (id)dotImg.CGImage;
-    redDot.magnificationFilter = kCAFilterLinear;
-
-    // Dim pink spark cell
-    CAEmitterCell *sparkDot = [CAEmitterCell emitterCell];
-    sparkDot.birthRate       = 1.8;
-    sparkDot.lifetime        = 12.0;
-    sparkDot.lifetimeRange   = 4.0;
-    sparkDot.velocity        = 55;
-    sparkDot.velocityRange   = 35;
-    sparkDot.emissionLongitude = M_PI;
-    sparkDot.emissionRange   = 0.4;
-    sparkDot.scale           = 0.10;
-    sparkDot.scaleRange      = 0.06;
-    sparkDot.scaleSpeed      = -0.006;
-    sparkDot.alphaSpeed      = -0.04;
-    sparkDot.alphaRange      = 0.3;
-    sparkDot.color           = [UIColor colorWithRed:1.0 green:0.6 blue:0.7 alpha:0.45].CGColor;
-    sparkDot.contents        = (id)dotImg.CGImage;
-
-    emitter.emitterCells = @[redDot, sparkDot];
-    [view.layer addSublayer:emitter];
+    (void)view;
+    // Falling stars disabled for the clean ZEN theme.
 }
 
 // ── String Obfuscation Macros ─────────────────────────────────────────
@@ -1554,9 +1504,34 @@ static void ZENApplyModernButton(UIButton *btn) {
     [_btn addTarget:self action:@selector(activate) forControlEvents:UIControlEventTouchUpInside];
     [_card addSubview:_btn];
     ZENApplyModernButton(_btn);
-    UIView *kbBar=[[UIView alloc]initWithFrame:CGRectMake(0,0,UIScreen.mainScreen.bounds.size.width,52)];kbBar.backgroundColor=UIColor.whiteColor;
-    UIButton *kbEnter=[UIButton buttonWithType:UIButtonTypeSystem];kbEnter.frame=CGRectMake((kbBar.bounds.size.width-150)/2.0,7,150,38);kbEnter.autoresizingMask=UIViewAutoresizingFlexibleLeftMargin|UIViewAutoresizingFlexibleRightMargin;
-    [kbEnter setTitle:@"ENTER" forState:UIControlStateNormal];[kbEnter setTitleColor:ZENRed forState:UIControlStateNormal];kbEnter.titleLabel.font=[UIFont systemFontOfSize:14 weight:UIFontWeightBlack];kbEnter.layer.cornerRadius=12;kbEnter.layer.borderWidth=1;kbEnter.layer.borderColor=ZENRed.CGColor;kbEnter.backgroundColor=[ZENRed colorWithAlphaComponent:.08];[kbEnter addTarget:self action:@selector(activateFromKeyboard) forControlEvents:UIControlEventTouchUpInside];[kbBar addSubview:kbEnter];_f.inputAccessoryView=kbBar;
+    // Keep ENTER in the exact center of the visible screen area above the keyboard.
+    UILayoutGuide *visibleGuide=[[UILayoutGuide alloc]init];
+    [self.view addLayoutGuide:visibleGuide];
+    [NSLayoutConstraint activateConstraints:@[
+        [visibleGuide.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [visibleGuide.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-12],
+        [visibleGuide.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [visibleGuide.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]
+    ]];
+    UIButton *kbEnter=[UIButton buttonWithType:UIButtonTypeSystem];
+    kbEnter.translatesAutoresizingMaskIntoConstraints=NO;
+    [kbEnter setTitle:@"ENTER" forState:UIControlStateNormal];
+    [kbEnter setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    kbEnter.titleLabel.font=[UIFont systemFontOfSize:14 weight:UIFontWeightBlack];
+    kbEnter.backgroundColor=ZENRed;
+    kbEnter.layer.cornerRadius=14;
+    kbEnter.layer.shadowColor=ZENRed.CGColor;
+    kbEnter.layer.shadowOpacity=.20;
+    kbEnter.layer.shadowRadius=10;
+    kbEnter.layer.shadowOffset=CGSizeZero;
+    [kbEnter addTarget:self action:@selector(activateFromKeyboard) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:kbEnter];
+    [NSLayoutConstraint activateConstraints:@[
+        [kbEnter.centerXAnchor constraintEqualToAnchor:visibleGuide.centerXAnchor],
+        [kbEnter.centerYAnchor constraintEqualToAnchor:visibleGuide.centerYAnchor],
+        [kbEnter.widthAnchor constraintEqualToConstant:150],
+        [kbEnter.heightAnchor constraintEqualToConstant:48]
+    ]];
     
     _msg=[UILabel new];_msg.translatesAutoresizingMaskIntoConstraints=NO;
     _msg.textAlignment=NSTextAlignmentCenter;_msg.font=[UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightBold];
