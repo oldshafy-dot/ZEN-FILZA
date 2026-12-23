@@ -7,7 +7,7 @@
 
 #define kServerBase ZENServerBaseURL()
 
-static NSString *const kJesterBgTaskId = @"com.jester.external.refresh";
+static NSString *const kJesterBgTaskId = @"com.zen.proxy.refresh";
 
 @implementation AppDelegate
 
@@ -63,7 +63,7 @@ static NSString *const kJesterBgTaskId = @"com.jester.external.refresh";
         [self scheduleJesterBgRefresh];
     }
 
-    UIColor *bg = [UIColor colorWithRed:.04 green:.01 blue:.02 alpha:1];
+    UIColor *bg = UIColor.whiteColor;
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.window.backgroundColor = bg;
     ZENInjectorVC *vc = [[ZENInjectorVC alloc] init];
