@@ -2818,7 +2818,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     UIView *appRow1 = [self createAccountRowWithIcon:@"info.circle" title:@"Name" rightValue:@"ZEN"];
     [card3 addSubview:appRow1];
     
-    UIView *appRow2 = [self createAccountRowWithIcon:@"square.stack.3d.up" title:@"Version" rightValue:@"3.0"];
+    UIView *appRow2 = [self createAccountRowWithIcon:@"square.stack.3d.up" title:@"Version" rightValue:@"V 1.2"];
     [card3 addSubview:appRow2];
     
     [NSLayoutConstraint activateConstraints:@[
@@ -2837,7 +2837,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     // --- Section 4: SIGN OUT ---
     UIButton *logoutBtn = [UIButton buttonWithType:UIButtonTypeCustom];
     logoutBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    logoutBtn.backgroundColor = [UIColor colorWithRed:0.18 green:0.03 blue:0.05 alpha:0.9];
+    logoutBtn.backgroundColor = UIColor.whiteColor;
     logoutBtn.layer.cornerRadius = 16;
     logoutBtn.layer.borderWidth = 1.0;
     logoutBtn.layer.borderColor = [UIColor colorWithRed:0.95 green:0.12 blue:0.28 alpha:0.5].CGColor;
@@ -2914,7 +2914,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     titleLbl.translatesAutoresizingMaskIntoConstraints = NO;
     titleLbl.text = title;
     titleLbl.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
-    titleLbl.textColor = UIColor.whiteColor;
+    titleLbl.textColor = [UIColor colorWithWhite:0.04 alpha:1.0];
     [row addSubview:titleLbl];
     
     UILabel *valLbl = [UILabel new];
@@ -2969,7 +2969,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     
     UIView *badge = [UIView new];
     badge.translatesAutoresizingMaskIntoConstraints = NO;
-    badge.backgroundColor = isGreen ? [UIColor colorWithRed:0.04 green:0.22 blue:0.10 alpha:0.85] : [UIColor colorWithRed:0.22 green:0.04 blue:0.08 alpha:0.85];
+    badge.backgroundColor = UIColor.whiteColor;
     badge.layer.cornerRadius = 10;
     badge.layer.borderWidth = 0.8;
     badge.layer.borderColor = isGreen ? [UIColor colorWithRed:0.2 green:0.85 blue:0.4 alpha:0.65].CGColor : ZENRed.CGColor;
@@ -3362,7 +3362,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     
     UIView*p = [UIView new];
     p.frame = CGRectMake(screenW + 30, 52, w, h);
-    p.backgroundColor = [UIColor colorWithRed:0.08 green:0.015 blue:0.025 alpha:0.95];
+    p.backgroundColor = UIColor.whiteColor;
     p.layer.cornerRadius = 14;
     p.layer.borderWidth = 1.2;
     p.layer.borderColor = [accent colorWithAlphaComponent:0.75].CGColor;
@@ -3385,7 +3385,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     UILabel*n = [[UILabel alloc] initWithFrame:CGRectMake(46, 6, w - 56, 16)];
     n.text = name.uppercaseString;
     n.font = [UIFont systemFontOfSize:11 weight:UIFontWeightBlack];
-    n.textColor = UIColor.whiteColor;
+    n.textColor = [UIColor colorWithWhite:0.04 alpha:1.0];
     [p addSubview:n];
     
     UILabel*a = [[UILabel alloc] initWithFrame:CGRectMake(46, 23, w - 56, 14)];
@@ -5021,7 +5021,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
 -(void)buildGateUI {
     _card = ZENGlassView(20);
     _card.translatesAutoresizingMaskIntoConstraints = NO;
-    _card.backgroundColor = [UIColor colorWithRed:0.10 green:0.02 blue:0.04 alpha:0.90];
+    _card.backgroundColor = UIColor.whiteColor;
     _card.layer.borderColor = [ZENRed colorWithAlphaComponent:0.55].CGColor;
     _card.layer.borderWidth = 1.0;
     [self.view addSubview:_card];
@@ -5047,17 +5047,17 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     _subLbl.translatesAutoresizingMaskIntoConstraints = NO;
     _subLbl.text = @"Tap Allow File Access to automatically scan ESign, GBox, Filza, 3105 & WQFiles.";
     _subLbl.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
-    _subLbl.textColor = [UIColor colorWithWhite:0.82 alpha:1.0];
+    _subLbl.textColor = [UIColor colorWithWhite:0.18 alpha:1.0];
     _subLbl.textAlignment = NSTextAlignmentCenter;
     _subLbl.numberOfLines = 0;
     [_card addSubview:_subLbl];
 
     _listView = [UITextView new];
     _listView.translatesAutoresizingMaskIntoConstraints = NO;
-    _listView.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
+    _listView.backgroundColor = [UIColor colorWithWhite:0.97 alpha:1.0];
     _listView.layer.cornerRadius = 10;
     _listView.layer.borderWidth = 0.7;
-    _listView.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.12].CGColor;
+    _listView.layer.borderColor = ZENBorder.CGColor;
     _listView.font = [UIFont monospacedSystemFontOfSize:11.5 weight:UIFontWeightRegular];
     _listView.textColor = [UIColor colorWithRed:1.0 green:0.45 blue:0.45 alpha:1.0];
     _listView.editable = NO;
