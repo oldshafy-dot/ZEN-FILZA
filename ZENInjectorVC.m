@@ -2822,30 +2822,26 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [appRow2.bottomAnchor constraintEqualToAnchor:card3.bottomAnchor constant:-4],
     ]];
     
-    // --- Section 4: ACCOUNT ACTIONS ---
-    UIButton *signOutBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    signOutBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    signOutBtn.backgroundColor = [UIColor colorWithRed:0.84 green:0.03 blue:0.08 alpha:0.08];
-    signOutBtn.layer.cornerRadius = 14;
-    signOutBtn.layer.borderWidth = 1.0;
-    signOutBtn.layer.borderColor = [ZENRed colorWithAlphaComponent:0.55].CGColor;
-    [signOutBtn setTitle:@"SIGN OUT" forState:UIControlStateNormal];
-    [signOutBtn setTitleColor:ZENRed forState:UIControlStateNormal];
-    signOutBtn.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBlack];
-    [signOutBtn addTarget:self action:@selector(signOutTap) forControlEvents:UIControlEventTouchUpInside];
-    [content addSubview:signOutBtn];
-
-    UIButton *changeKeyBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    changeKeyBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    changeKeyBtn.backgroundColor = [UIColor colorWithWhite:0.97 alpha:1.0];
-    changeKeyBtn.layer.cornerRadius = 14;
-    changeKeyBtn.layer.borderWidth = 1.0;
-    changeKeyBtn.layer.borderColor = [ZENRed colorWithAlphaComponent:0.35].CGColor;
-    [changeKeyBtn setTitle:@"CHANGE KEY" forState:UIControlStateNormal];
-    [changeKeyBtn setTitleColor:ZENRed forState:UIControlStateNormal];
-    changeKeyBtn.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBlack];
-    [changeKeyBtn addTarget:self action:@selector(changeKeyTap) forControlEvents:UIControlEventTouchUpInside];
-    [content addSubview:changeKeyBtn];
+    // --- Section 4: SIGN OUT ---
+    UIButton *logoutBtn = [UIButton buttonWithType:UIButtonTypeCustom];
+    logoutBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    logoutBtn.backgroundColor = [UIColor colorWithRed:0.18 green:0.03 blue:0.05 alpha:0.9];
+    logoutBtn.layer.cornerRadius = 16;
+    logoutBtn.layer.borderWidth = 1.0;
+    logoutBtn.layer.borderColor = [UIColor colorWithRed:0.95 green:0.12 blue:0.28 alpha:0.5].CGColor;
+    
+    UILabel *logoutTitle = [UILabel new];
+    logoutTitle.translatesAutoresizingMaskIntoConstraints = NO;
+    logoutTitle.text = @"Sign Out / Change Key";
+    logoutTitle.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
+    logoutTitle.textColor = ZENRed;
+    [logoutBtn addSubview:logoutTitle];
+    
+    [logoutTitle.centerXAnchor constraintEqualToAnchor:logoutBtn.centerXAnchor].active = YES;
+    [logoutTitle.centerYAnchor constraintEqualToAnchor:logoutBtn.centerYAnchor].active = YES;
+    
+    [logoutBtn addTarget:self action:@selector(logoutTap) forControlEvents:UIControlEventTouchUpInside];
+    [content addSubview:logoutBtn];
     
     [NSLayoutConstraint activateConstraints:@[
         [content.topAnchor constraintEqualToAnchor:sv.topAnchor],
@@ -2881,16 +2877,11 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [card3.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
         [card3.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
         
-        [signOutBtn.topAnchor constraintEqualToAnchor:card3.bottomAnchor constant:18],
-        [signOutBtn.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
-        [signOutBtn.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
-        [signOutBtn.heightAnchor constraintEqualToConstant:48],
-
-        [changeKeyBtn.topAnchor constraintEqualToAnchor:signOutBtn.bottomAnchor constant:10],
-        [changeKeyBtn.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
-        [changeKeyBtn.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
-        [changeKeyBtn.heightAnchor constraintEqualToConstant:48],
-        [changeKeyBtn.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-10],
+        [logoutBtn.topAnchor constraintEqualToAnchor:card3.bottomAnchor constant:18],
+        [logoutBtn.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
+        [logoutBtn.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
+        [logoutBtn.heightAnchor constraintEqualToConstant:54],
+        [logoutBtn.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-10],
     ]];
     
     return sv;
@@ -4172,6 +4163,37 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     UIView *r5 = [self createAccountRowWithIcon:@"crown.fill" title:@"License Type" rightValue:tierDisp];
     for (UIView *rv in @[r1, r2, r3, r4, r5]) [infoCard addSubview:rv];
 
+    UILabel *accountActionsTitle = [UILabel new];
+    accountActionsTitle.translatesAutoresizingMaskIntoConstraints = NO;
+    accountActionsTitle.text = @"ACCOUNT ACTIONS";
+    accountActionsTitle.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightBold];
+    accountActionsTitle.textColor = ZENRed;
+    [content addSubview:accountActionsTitle];
+
+    UIButton *systemSignOutBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    systemSignOutBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    systemSignOutBtn.backgroundColor = ZENRed;
+    systemSignOutBtn.layer.cornerRadius = 13;
+    systemSignOutBtn.layer.borderWidth = 1.0;
+    systemSignOutBtn.layer.borderColor = ZENRed.CGColor;
+    [systemSignOutBtn setTitle:@"SIGN OUT" forState:UIControlStateNormal];
+    [systemSignOutBtn setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    systemSignOutBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBlack];
+    [systemSignOutBtn addTarget:self action:@selector(signOutTap) forControlEvents:UIControlEventTouchUpInside];
+    [content addSubview:systemSignOutBtn];
+
+    UIButton *systemChangeKeyBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    systemChangeKeyBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    systemChangeKeyBtn.backgroundColor = UIColor.whiteColor;
+    systemChangeKeyBtn.layer.cornerRadius = 13;
+    systemChangeKeyBtn.layer.borderWidth = 1.1;
+    systemChangeKeyBtn.layer.borderColor = [ZENRed colorWithAlphaComponent:0.7].CGColor;
+    [systemChangeKeyBtn setTitle:@"CHANGE KEY" forState:UIControlStateNormal];
+    [systemChangeKeyBtn setTitleColor:ZENRed forState:UIControlStateNormal];
+    systemChangeKeyBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBlack];
+    [systemChangeKeyBtn addTarget:self action:@selector(changeKeyTap) forControlEvents:UIControlEventTouchUpInside];
+    [content addSubview:systemChangeKeyBtn];
+
     [NSLayoutConstraint activateConstraints:@[
         [content.topAnchor constraintEqualToAnchor:sv.topAnchor],
         [content.bottomAnchor constraintEqualToAnchor:sv.bottomAnchor],
@@ -4236,7 +4258,22 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [infoCard.topAnchor constraintEqualToAnchor:cacheCard.bottomAnchor constant:12],
         [infoCard.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
         [infoCard.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-        [infoCard.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-12],
+        [infoCard.bottomAnchor constraintEqualToAnchor:accountActionsTitle.topAnchor constant:-12],
+
+        [accountActionsTitle.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:4],
+        [accountActionsTitle.topAnchor constraintEqualToAnchor:infoCard.bottomAnchor constant:16],
+
+        [systemSignOutBtn.topAnchor constraintEqualToAnchor:accountActionsTitle.bottomAnchor constant:10],
+        [systemSignOutBtn.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [systemSignOutBtn.trailingAnchor constraintEqualToAnchor:content.centerXAnchor constant:-6],
+        [systemSignOutBtn.heightAnchor constraintEqualToConstant:48],
+
+        [systemChangeKeyBtn.topAnchor constraintEqualToAnchor:accountActionsTitle.bottomAnchor constant:10],
+        [systemChangeKeyBtn.leadingAnchor constraintEqualToAnchor:content.centerXAnchor constant:6],
+        [systemChangeKeyBtn.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [systemChangeKeyBtn.heightAnchor constraintEqualToConstant:48],
+        [systemSignOutBtn.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-12],
+        [systemChangeKeyBtn.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-12],
 
         [r1.topAnchor constraintEqualToAnchor:infoCard.topAnchor constant:6],
         [r1.leadingAnchor constraintEqualToAnchor:infoCard.leadingAnchor], [r1.trailingAnchor constraintEqualToAnchor:infoCard.trailingAnchor], [r1.heightAnchor constraintEqualToConstant:42],
