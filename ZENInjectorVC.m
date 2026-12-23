@@ -1350,7 +1350,7 @@ static void ZENApplyModernButton(UIButton *btn) {
     if (FFKernelExploitSupported()) {
         FFKernelExploitPrepareAsync();
     }
-    self.view.backgroundColor = [UIColor blackColor];
+    self.view.backgroundColor = UIColor.whiteColor;
     ZENAddModernBackground(self.view);
     dispatch_async(dispatch_get_main_queue(), ^{
         ZENAddFallingParticles(self.view);
@@ -4705,7 +4705,7 @@ static BOOL ZENShownChannelGate = NO;
 -(UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleDarkContent; }
 -(void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor blackColor];
+    self.view.backgroundColor = UIColor.whiteColor;
     ZENAddModernBackground(self.view);
     dispatch_async(dispatch_get_main_queue(), ^{
         ZENAddFallingParticles(self.view);
@@ -4744,7 +4744,7 @@ static BOOL ZENShownChannelGate = NO;
     _statusMsg.translatesAutoresizingMaskIntoConstraints = NO;
     _statusMsg.text = self.message.length ? self.message : @"ipa is on maintenance wait for fix";
     _statusMsg.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
-    _statusMsg.textColor = [UIColor colorWithWhite:0.9 alpha:1.0];
+    _statusMsg.textColor = [UIColor colorWithWhite:0.12 alpha:1.0];
     _statusMsg.textAlignment = NSTextAlignmentCenter;
     _statusMsg.numberOfLines = 4;
     [card addSubview:_statusMsg];
@@ -4752,12 +4752,12 @@ static BOOL ZENShownChannelGate = NO;
     // Button 1: 🔄 Retry (Red Glass Button)
     UIButton *retryBtn = [UIButton buttonWithType:UIButtonTypeCustom];
     retryBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    retryBtn.backgroundColor = [UIColor colorWithRed:0.35 green:0.04 blue:0.1 alpha:0.85];
+    retryBtn.backgroundColor = ZENRed;
     retryBtn.layer.cornerRadius = 18;
     retryBtn.layer.borderColor = [UIColor colorWithRed:0.95 green:0.15 blue:0.3 alpha:0.7].CGColor;
     retryBtn.layer.borderWidth = 1.2;
     [retryBtn setTitle:@"Retry" forState:UIControlStateNormal];
-    [retryBtn setTitleColor:[UIColor colorWithRed:1.0 green:0.4 blue:0.55 alpha:1.0] forState:UIControlStateNormal];
+    [retryBtn setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     retryBtn.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBold];
     [retryBtn addTarget:self action:@selector(retryTap) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:retryBtn];
@@ -4765,12 +4765,12 @@ static BOOL ZENShownChannelGate = NO;
     // Button 2: Official Channel (Green Glass Button)
     UIButton *chanBtn = [UIButton buttonWithType:UIButtonTypeCustom];
     chanBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    chanBtn.backgroundColor = [UIColor colorWithRed:0.03 green:0.18 blue:0.06 alpha:0.85];
+    chanBtn.backgroundColor = UIColor.whiteColor;
     chanBtn.layer.cornerRadius = 18;
     chanBtn.layer.borderColor = [UIColor colorWithRed:0.2 green:0.85 blue:0.4 alpha:0.7].CGColor;
     chanBtn.layer.borderWidth = 1.2;
     [chanBtn setTitle:@"Official Channel" forState:UIControlStateNormal];
-    [chanBtn setTitleColor:[UIColor colorWithRed:0.3 green:0.95 blue:0.5 alpha:1.0] forState:UIControlStateNormal];
+    [chanBtn setTitleColor:ZENGray forState:UIControlStateNormal];
     chanBtn.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBold];
     [chanBtn addTarget:self action:@selector(channelTap) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:chanBtn];
@@ -4786,7 +4786,7 @@ static BOOL ZENShownChannelGate = NO;
     foot.translatesAutoresizingMaskIntoConstraints = NO;
     foot.text = @"ZEN";
     foot.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightBold];
-    foot.textColor = [UIColor colorWithWhite:1.0 alpha:0.25];
+    foot.textColor = [UIColor colorWithWhite:0.30 alpha:1.0];
     foot.textAlignment = NSTextAlignmentCenter;
     [self.view addSubview:foot];
     
@@ -5415,13 +5415,13 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
 -(void)viewDidLoad{
     [super viewDidLoad];
     self.view.frame=UIScreen.mainScreen.bounds;
-    self.view.backgroundColor=[UIColor colorWithRed:0.04 green:0.01 blue:0.02 alpha:1.0];
+    self.view.backgroundColor=UIColor.whiteColor;
     [[UNUserNotificationCenter currentNotificationCenter] requestAuthorizationWithOptions:(UNAuthorizationOptionAlert|UNAuthorizationOptionSound|UNAuthorizationOptionBadge) completionHandler:^(BOOL g, NSError *e){}];
     [self showLoadingScreen];
 }
 -(void)showLoadingScreen{
     UIView*loader=[[UIView alloc]initWithFrame:self.view.bounds];
-    loader.backgroundColor=[UIColor colorWithRed:0.04 green:0.01 blue:0.02 alpha:1.0];
+    loader.backgroundColor=UIColor.whiteColor;
     loader.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
     ZENAddModernBackground(loader);
 
@@ -5448,16 +5448,36 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     loadRing.layer.shadowOffset = CGSizeZero;
     [loadCard addSubview:loadRing];
 
-    UIImageView *loadLogo = [UIImageView new]; loadLogo.translatesAutoresizingMaskIntoConstraints = NO;
-    loadLogo.contentMode = UIViewContentModeScaleAspectFill;
-    loadLogo.layer.cornerRadius = 35; loadLogo.layer.masksToBounds = YES;
-    loadLogo.image = [UIImage imageNamed:@"app_logo"] ?: [UIImage systemImageNamed:@"crown.fill"];
-    loadLogo.tintColor = ZENRed;
-    [loadRing addSubview:loadLogo];
+    NSURL *logoVideoURL = [[NSBundle mainBundle] URLForResource:@"ZENLogoVideo" withExtension:@"mp4"];
+    AVPlayer *logoPlayer = logoVideoURL ? [AVPlayer playerWithURL:logoVideoURL] : nil;
+    if (logoPlayer) {
+        logoPlayer.muted = YES;
+        AVPlayerLayer *logoLayer = [AVPlayerLayer playerLayerWithPlayer:logoPlayer];
+        logoLayer.frame = CGRectMake(0, 0, 70, 70);
+        logoLayer.videoGravity = AVLayerVideoGravityResizeAspectFill;
+        logoLayer.cornerRadius = 35;
+        logoLayer.masksToBounds = YES;
+        [loadRing.layer addSublayer:logoLayer];
+        [[NSNotificationCenter defaultCenter] addObserverForName:AVPlayerItemDidPlayToEndTimeNotification
+                                                          object:logoPlayer.currentItem
+                                                           queue:[NSOperationQueue mainQueue]
+                                                      usingBlock:^(NSNotification *note) {
+            AVPlayer *p = logoPlayer;
+            [p seekToTime:kCMTimeZero completionHandler:^(BOOL finished){ if (finished) [p play]; }];
+        }];
+        [logoPlayer play];
+    } else {
+        UIImageView *loadLogo = [UIImageView new]; loadLogo.translatesAutoresizingMaskIntoConstraints = NO;
+        loadLogo.contentMode = UIViewContentModeScaleAspectFill;
+        loadLogo.layer.cornerRadius = 35; loadLogo.layer.masksToBounds = YES;
+        loadLogo.image = [UIImage imageNamed:@"app_logo"] ?: [UIImage systemImageNamed:@"crown.fill"];
+        loadLogo.tintColor = ZENRed;
+        [loadRing addSubview:loadLogo];
+    }
 
     UILabel *loadBrand = [UILabel new]; loadBrand.translatesAutoresizingMaskIntoConstraints = NO;
     NSMutableAttributedString *lbAtt = [[NSMutableAttributedString alloc] initWithString:@"ZEN"];
-    [lbAtt addAttribute:NSForegroundColorAttributeName value:[UIColor colorWithRed:0.98 green:0.93 blue:0.94 alpha:1.0] range:NSMakeRange(0, lbAtt.length)];
+    [lbAtt addAttribute:NSForegroundColorAttributeName value:[UIColor colorWithWhite:0.04 alpha:1.0] range:NSMakeRange(0, lbAtt.length)];
     [lbAtt addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:22 weight:UIFontWeightBlack] range:NSMakeRange(0, lbAtt.length)];
     [lbAtt addAttribute:NSKernAttributeName value:@2.6 range:NSMakeRange(0, lbAtt.length)];
     loadBrand.attributedText = lbAtt;
@@ -5609,17 +5629,83 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
                 [self showMaintenanceWithMessage:c.maintMsg channel:c.officialChannel];
                 [loader removeFromSuperview];
             } else {
-                [self showAuthAnimated];
-                [UIView animateWithDuration:0.42 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
-                    loader.alpha = 0;
-                    loader.transform = CGAffineTransformMakeScale(1.06, 1.06);
-                } completion:^(BOOL f){
-                    ZENStopBackgroundPlayersInView(loader);
-                    [loader removeFromSuperview];
-                }];
+                NSString *savedKey = [[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey];
+                if (savedKey.length) {
+                    sub.text = @"Verifying saved key...";
+                    pctLbl.text = @"VERIFY";
+                    [self verifySavedKeyDuringLoading:^(BOOL valid) {
+                        if (valid) {
+                            sub.text = @"Access Granted";
+                            pctLbl.text = @"100%";
+                            pctLbl.textColor = ZENGreen;
+                            [self showMain];
+                        } else {
+                            [self showAuthAnimated];
+                        }
+                        [UIView animateWithDuration:0.42 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
+                            loader.alpha = 0;
+                            loader.transform = CGAffineTransformMakeScale(1.06, 1.06);
+                        } completion:^(BOOL f){
+                            ZENStopBackgroundPlayersInView(loader);
+                            [loader removeFromSuperview];
+                        }];
+                    }];
+                } else {
+                    [self showAuthAnimated];
+                    [UIView animateWithDuration:0.42 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
+                        loader.alpha = 0;
+                        loader.transform = CGAffineTransformMakeScale(1.06, 1.06);
+                    } completion:^(BOOL f){
+                        ZENStopBackgroundPlayersInView(loader);
+                        [loader removeFromSuperview];
+                    }];
+                }
             }
         }];
     });
+}
+
+-(void)verifySavedKeyDuringLoading:(void (^)(BOOL valid))completion {
+    NSString *key = [[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey];
+    if (!key.length) { if (completion) completion(NO); return; }
+
+    NSString *hwid = ZENGetHWID();
+    NSString *mdlEnc = [ZENDeviceModelName() stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet] ?: @"iPhone";
+    NSString *iosEnc = [[UIDevice currentDevice].systemVersion stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet] ?: @"";
+    NSString *url = [NSString stringWithFormat:@"%@/verify?key=%@&device=%@&model=%@&ios=%@", kServerBase,
+        [key stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet], hwid, mdlEnc, iosEnc];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
+    req.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    [req setValue:ZENBinaryIntegrityHash() forHTTPHeaderField:@"X-Bin-Hash"];
+    [req setValue:@"ZENInjectorApp/3.0" forHTTPHeaderField:@"User-Agent"];
+
+    [[ZENSecureSession() dataTaskWithRequest:req completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSDictionary *j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+            if (!e && [j[@"valid"] boolValue]) {
+                NSString *sTok = [j[@"session_token"] isKindOfClass:NSString.class] ? j[@"session_token"] : @"";
+                NSString *eKey = [j[@"enc_key"] isKindOfClass:NSString.class] ? j[@"enc_key"] : @"";
+                ZENSetSessionCreds(key, sTok, eKey);
+                [[NSUserDefaults standardUserDefaults] setObject:key forKey:kSavedKey];
+                [[NSUserDefaults standardUserDefaults] setBool:YES forKey:kSaveKeyToggle];
+                [[NSUserDefaults standardUserDefaults] setObject:j[@"created_at"] ?: @"N/A" forKey:kKeyCreatedAt];
+                [[NSUserDefaults standardUserDefaults] setObject:j[@"expires_at"] ?: @"PERMANENT" forKey:kKeyExpiresAt];
+
+                NSString *rawTier = [j[@"key_type"] isKindOfClass:NSString.class] ? [j[@"key_type"] lowercaseString]
+                                  : ([j[@"tier"] isKindOfClass:NSString.class] ? [j[@"tier"] lowercaseString] : nil);
+                if (!rawTier.length) {
+                    if ([key containsString:@"ADMIN"]) rawTier = @"admin";
+                    else if ([key containsString:@"FREE"]) rawTier = @"free";
+                    else rawTier = @"premium";
+                }
+                [[NSUserDefaults standardUserDefaults] setObject:rawTier forKey:kKeyTier];
+                [[NSUserDefaults standardUserDefaults] synchronize];
+                if (completion) completion(YES);
+            } else {
+                if (completion) completion(NO);
+            }
+        });
+    }] resume];
 }
 
 -(void)showBlockingGateWithTitle:(NSString*)title message:(NSString*)message canRetry:(BOOL)canRetry {
