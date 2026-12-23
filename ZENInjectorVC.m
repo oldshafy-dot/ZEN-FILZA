@@ -2460,7 +2460,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
             }];
         });
     }];
-    [self showGameModeSelectionWithInitialTab:0];
+    // Keep the main AIMs screen visible on launch. Target selection is opened only by CHANGE TARGET.
 }
 -(void)showGameModeSelection {
     [self showGameModeSelectionWithInitialTab:0];
