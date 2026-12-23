@@ -2522,7 +2522,6 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
             }];
         });
     }];
-    // Keep the main AIMs screen visible on launch. Target selection is opened only by CHANGE TARGET.
 }
 -(void)showGameModeSelection {
     [self showGameModeSelectionWithInitialTab:0];
@@ -3911,8 +3910,8 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 }
 -(void)tabTap:(UIButton*)b{[self switchTab:b.tag];}
 -(void)openTG{
-    NSString*u = @"https://YOUR_CHANNEL_LINK";
-    [[UIApplication sharedApplication]openURL:[NSURL URLWithString:u] options:@{} completionHandler:nil];
+    NSURL *url = [NSURL URLWithString:@"https://t.me/zenpanels"];
+    if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
 }
 -(void)showSettingsInfo{
     [self showGameModeSelectionWithInitialTab:1];
@@ -3971,19 +3970,6 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     _modeBadgeLbl.font = [UIFont monospacedSystemFontOfSize:10.5 weight:UIFontWeightBlack];
     _modeBadgeLbl.textAlignment = NSTextAlignmentCenter;
     [typePill addSubview:_modeBadgeLbl];
-
-    // Official channel button
-    UIButton *channelBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    channelBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    channelBtn.backgroundColor = UIColor.whiteColor;
-    channelBtn.layer.cornerRadius = 11;
-    channelBtn.layer.borderWidth = 0.9;
-    channelBtn.layer.borderColor = [ZENRed colorWithAlphaComponent:0.65].CGColor;
-    [channelBtn setTitle:@"OFFICIAL CHANNEL" forState:UIControlStateNormal];
-    [channelBtn setTitleColor:ZENRed forState:UIControlStateNormal];
-    channelBtn.titleLabel.font = [UIFont systemFontOfSize:9.5 weight:UIFontWeightBlack];
-    [channelBtn addTarget:self action:@selector(openOfficialChannel) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:channelBtn];
 
     // Section Header
     UIView*accentBar=[UIView new];accentBar.translatesAutoresizingMaskIntoConstraints=NO;
@@ -4081,16 +4067,12 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [typePill.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [typePill.widthAnchor constraintEqualToConstant:190],
         [typePill.heightAnchor constraintEqualToConstant:30],
-        [channelBtn.topAnchor constraintEqualToAnchor:typePill.bottomAnchor constant:7],
-        [channelBtn.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [channelBtn.widthAnchor constraintEqualToConstant:150],
-        [channelBtn.heightAnchor constraintEqualToConstant:24],
         [_modeBadgeLbl.leadingAnchor constraintEqualToAnchor:typePill.leadingAnchor constant:14],
         [_modeBadgeLbl.trailingAnchor constraintEqualToAnchor:typePill.trailingAnchor constant:-14],
         [_modeBadgeLbl.centerYAnchor constraintEqualToAnchor:typePill.centerYAnchor],
         
         [accentBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:18],
-        [accentBar.topAnchor constraintEqualToAnchor:channelBtn.bottomAnchor constant:7],
+        [accentBar.topAnchor constraintEqualToAnchor:typePill.bottomAnchor constant:7],
         [accentBar.widthAnchor constraintEqualToConstant:3],
         [accentBar.heightAnchor constraintEqualToConstant:14],
         
@@ -4935,7 +4917,7 @@ static BOOL ZENShownChannelGate = NO;
 }
 
 -(void)channelTap {
-    NSString *urlStr = @"https://YOUR_CHANNEL_LINK";
+    NSString *urlStr = @"https://t.me/zenpanels";
     NSURL *url = [NSURL URLWithString:urlStr];
     if (url) {
         [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
@@ -5948,5 +5930,10 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     m.view.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
     [self.view insertSubview:m.view atIndex:0];[m didMoveToParentViewController:self];
     [self setNeedsStatusBarAppearanceUpdate];
+
+    // Every successful login/restart must start at target selection.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [m showGameModeSelection];
+    });
 }
 @end
