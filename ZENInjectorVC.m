@@ -1253,15 +1253,12 @@ static void ZENStopBackgroundPlayersInView(UIView *view) {
 }
 
 static UIImage *ZENLogoImage(void) {
-    static UIImage *cached=nil; static dispatch_once_t onceToken;
-    dispatch_once(&onceToken,^{
-        CGFloat s=220; UIGraphicsBeginImageContextWithOptions(CGSizeMake(s,s),NO,0);
-        UIBezierPath *star=[UIBezierPath bezierPath]; CGPoint c=CGPointMake(s/2,s/2); CGFloat R=82,r=34;
-        for(NSInteger i=0;i<10;i++){CGFloat a=-M_PI_2+i*M_PI/5,rr=(i%2==0)?R:r;CGPoint p=CGPointMake(c.x+cos(a)*rr,c.y+sin(a)*rr+8);if(i==0)[star moveToPoint:p];else[star addLineToPoint:p];}
-        [star closePath]; [[UIColor colorWithWhite:0 alpha:.16]setFill]; CGContextRef ctx=UIGraphicsGetCurrentContext();CGContextSaveGState(ctx);CGContextTranslateCTM(ctx,5,7);[star fill];CGContextRestoreGState(ctx);[[UIColor colorWithRed:.95 green:.12 blue:.18 alpha:.96]setFill];[star fill];
-        void(^eye)(CGFloat,CGFloat,CGFloat)=^(CGFloat x,CGFloat y,CGFloat w){UIBezierPath*p=[UIBezierPath bezierPath];[p moveToPoint:CGPointMake(x-w/2,y)];[p addQuadCurveToPoint:CGPointMake(x+w/2,y)controlPoint:CGPointMake(x,y-w*.34)];[p addQuadCurveToPoint:CGPointMake(x-w/2,y)controlPoint:CGPointMake(x,y+w*.34)];[[UIColor whiteColor]setFill];[p fill];[[UIColor colorWithWhite:.03 alpha:1]setStroke];p.lineWidth=7;[p stroke];UIBezierPath*q=[UIBezierPath bezierPathWithOvalInRect:CGRectMake(x-w*.19,y-w*.20,w*.38,w*.38)];[[UIColor colorWithWhite:.02 alpha:1]setFill];[q fill];};
-        eye(72,112,92);eye(148,112,92);cached=UIGraphicsGetImageFromCurrentImageContext();UIGraphicsEndImageContext();
-    });return cached;
+    static UIImage *cached = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cached = [UIImage imageNamed:@"ZenLogo.jpeg"];
+    });
+    return cached;
 }
 static void ZENAddModernBackground(UIView *view) {
     if(!view)return; view.backgroundColor=UIColor.whiteColor;
@@ -1377,7 +1374,7 @@ static void ZENApplyModernButton(UIButton *btn) {
     UIImageView *heroImg = [UIImageView new]; heroImg.translatesAutoresizingMaskIntoConstraints = NO;
     heroImg.contentMode = UIViewContentModeScaleAspectFill;
     heroImg.layer.cornerRadius = 28; heroImg.layer.masksToBounds = YES;
-    heroImg.image = [UIImage imageNamed:@"app_logo"] ?: [UIImage systemImageNamed:@"crown.fill"];
+    heroImg.image = ZENLogoImage() ?: [UIImage systemImageNamed:@"crown.fill"];
     heroImg.tintColor = ZENRed;
     [heroRing addSubview:heroImg];
 
@@ -4358,7 +4355,7 @@ static void ZENShowTopBannerNotification(NSString *title, NSString *body) {
         banner.layer.shadowOffset = CGSizeMake(0, 6);
 
         UIImageView *ico = [[UIImageView alloc] initWithFrame:CGRectMake(12, 15, 44, 44)];
-        ico.image = [UIImage imageNamed:@"app_logo"] ?: [UIImage imageNamed:@"AppIcon60x60"];
+        ico.image = ZENLogoImage();
         ico.contentMode = UIViewContentModeScaleAspectFill;
         ico.layer.cornerRadius = 11;
         ico.layer.masksToBounds = YES;
