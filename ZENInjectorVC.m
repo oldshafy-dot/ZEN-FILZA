@@ -170,12 +170,12 @@ static NSString* ZENGetHWID(void) {
     return cachedHwid;
 }
 
-#define ZENBg      [UIColor colorWithRed:.02 green:.02 blue:.03 alpha:1]
-#define ZENRed     [UIColor colorWithRed:0.78 green:0.06 blue:0.16 alpha:1]
-#define ZENRedDim  [UIColor colorWithRed:0.55 green:0.03 blue:0.10 alpha:0.18]
-#define ZENGlass   [UIColor colorWithWhite:1 alpha:.05]
-#define ZENBorder  [UIColor colorWithWhite:1 alpha:.08]
-#define ZENGray    [UIColor colorWithWhite:.5 alpha:1]
+#define ZENBg      [UIColor whiteColor]
+#define ZENRed     [UIColor colorWithRed:0.92 green:0.12 blue:0.18 alpha:1]
+#define ZENRedDim  [UIColor colorWithRed:0.92 green:0.12 blue:0.18 alpha:0.10]
+#define ZENGlass   [UIColor colorWithWhite:0.98 alpha:1]
+#define ZENBorder  [UIColor colorWithWhite:0.86 alpha:1]
+#define ZENGray    [UIColor colorWithWhite:0.34 alpha:1]
 #define ZENGreen   [UIColor colorWithRed:.18 green:.84 blue:.40 alpha:1]
 
 static NSMutableDictionary<NSString*,AVAudioPlayer*>*_gAudio;
@@ -762,7 +762,7 @@ static BOOL ZENExtractZipFile(NSString *zipPath, NSString *destDir) {
         ZENConfig*c=[ZENConfig new];
         c.version=j[@"version"]?:@"1.0";c.telegram=j[@"telegram"]?:@"";
         NSString *rawApp = [j[@"appName"] isKindOfClass:NSString.class] ? j[@"appName"] : @"";
-        c.appName = (rawApp.length > 0 && ![rawApp.uppercaseString containsString:@"ZEN EXTERNAL"]) ? rawApp : @"JESTER EXTERNAL";
+        c.appName = (rawApp.length > 0 && ![rawApp.uppercaseString containsString:@"ZEN EXTERNAL"]) ? rawApp : @"ZEN PROXY";
         c.opt1Name=j[@"option1Name"]?:@"OPTION 1";
         c.opt2Name=j[@"option2Name"]?:@"LOCATION";
         c.opt3Name=j[@"option3Name"]?:@"OPTION 3";
@@ -874,11 +874,13 @@ static void ZENSyncRemoteMedia(ZENConfig *c) {
 -(void)configure:(ZENSlot*)s idx:(NSInteger)idx;
 -(void)setStatus:(NSString*)st color:(UIColor*)c;
 @property (copy) void(^onToggle)(BOOL);
+@property UIButton*injectBtn;
 @property UISwitch*sw;
 @property UILabel*statusLbl;
 @end
 @implementation ZENSlotCell {
     UILabel *_num, *_name, *_desc;
+    UIImageView *_aimIcon;
     UIView *_card, *_accentStrip, *_numBadge;
 }
 -(instancetype)initWithStyle:(UITableViewCellStyle)s reuseIdentifier:(NSString*)r {
@@ -908,12 +910,13 @@ static void ZENSyncRemoteMedia(ZENConfig *c) {
     _num.translatesAutoresizingMaskIntoConstraints = NO;
     _num.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightBold];
     [_numBadge addSubview:_num];
+    _aimIcon=[UIImageView new];_aimIcon.translatesAutoresizingMaskIntoConstraints=NO;_aimIcon.contentMode=UIViewContentModeScaleAspectFit;_aimIcon.image=[UIImage systemImageNamed:@"scope"];[_numBadge addSubview:_aimIcon];_num.hidden=YES;
     
     _name = [UILabel new];
     _name.translatesAutoresizingMaskIntoConstraints = NO;
     _name.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
     _name.textColor = UIColor.whiteColor;
-    [_card addSubview:_name];
+    [_card addSubview:_name];UIImageView*slotLogo=[UIImageView new];slotLogo.translatesAutoresizingMaskIntoConstraints=NO;slotLogo.image=ZENLogoImage();slotLogo.contentMode=UIViewContentModeScaleAspectFit;slotLogo.alpha=.10;[_card addSubview:slotLogo];
     
     _desc = [UILabel new];
     _desc.translatesAutoresizingMaskIntoConstraints = NO;
@@ -928,11 +931,8 @@ static void ZENSyncRemoteMedia(ZENConfig *c) {
     self.statusLbl.numberOfLines = 2;
     [_card addSubview:self.statusLbl];
     
-    self.sw = [UISwitch new];
-    self.sw.translatesAutoresizingMaskIntoConstraints = NO;
-    self.sw.transform = CGAffineTransformMakeScale(0.78, 0.78);
-    [self.sw addTarget:self action:@selector(swCh:) forControlEvents:UIControlEventValueChanged];
-    [_card addSubview:self.sw];
+    self.sw=[UISwitch new];self.sw.translatesAutoresizingMaskIntoConstraints=NO;self.sw.hidden=YES;[self.sw addTarget:self action:@selector(swCh:) forControlEvents:UIControlEventValueChanged];[_card addSubview:self.sw];
+    self.injectBtn=[UIButton buttonWithType:UIButtonTypeSystem];self.injectBtn.translatesAutoresizingMaskIntoConstraints=NO;self.injectBtn.layer.cornerRadius=11;self.injectBtn.layer.borderWidth=1;self.injectBtn.backgroundColor=[UIColor colorWithRed:.95 green:.18 blue:.24 alpha:.10];self.injectBtn.layer.borderColor=[ZENRed colorWithAlphaComponent:.65].CGColor;[self.injectBtn setTitle:@"INJECT" forState:UIControlStateNormal];[self.injectBtn setTitleColor:ZENRed forState:UIControlStateNormal];self.injectBtn.titleLabel.font=[UIFont systemFontOfSize:10 weight:UIFontWeightBlack];[self.injectBtn addTarget:self action:@selector(injectTap:) forControlEvents:UIControlEventTouchUpInside];[_card addSubview:self.injectBtn];
     
     [NSLayoutConstraint activateConstraints:@[
         [_card.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:6],
@@ -950,30 +950,41 @@ static void ZENSyncRemoteMedia(ZENConfig *c) {
         [_numBadge.widthAnchor constraintEqualToConstant:34],
         [_numBadge.heightAnchor constraintEqualToConstant:34],
         [_num.centerXAnchor constraintEqualToAnchor:_numBadge.centerXAnchor],
+         [_aimIcon.centerXAnchor constraintEqualToAnchor:_numBadge.centerXAnchor],
+         [_aimIcon.centerYAnchor constraintEqualToAnchor:_numBadge.centerYAnchor],
+         [_aimIcon.widthAnchor constraintEqualToConstant:22],
+         [_aimIcon.heightAnchor constraintEqualToConstant:22],
         [_num.centerYAnchor constraintEqualToAnchor:_numBadge.centerYAnchor],
         
         [_name.leadingAnchor constraintEqualToAnchor:_numBadge.trailingAnchor constant:12],
         [_name.topAnchor constraintEqualToAnchor:_card.topAnchor constant:13],
-        [_name.trailingAnchor constraintEqualToAnchor:self.sw.leadingAnchor constant:-10],
+        [_name.trailingAnchor constraintEqualToAnchor:self.injectBtn.leadingAnchor constant:-10],
         
         [_desc.leadingAnchor constraintEqualToAnchor:_name.leadingAnchor],
+         [slotLogo.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-82],
+         [slotLogo.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor],
+         [slotLogo.widthAnchor constraintEqualToConstant:74],
+         [slotLogo.heightAnchor constraintEqualToConstant:74],
         [_desc.topAnchor constraintEqualToAnchor:_name.bottomAnchor constant:2],
-        [_desc.trailingAnchor constraintEqualToAnchor:self.sw.leadingAnchor constant:-10],
+        [_desc.trailingAnchor constraintEqualToAnchor:self.injectBtn.leadingAnchor constant:-10],
         
         [self.statusLbl.leadingAnchor constraintEqualToAnchor:_name.leadingAnchor],
         [self.statusLbl.topAnchor constraintEqualToAnchor:_desc.bottomAnchor constant:3],
-        [self.statusLbl.trailingAnchor constraintEqualToAnchor:self.sw.leadingAnchor constant:-10],
+        [self.statusLbl.trailingAnchor constraintEqualToAnchor:self.injectBtn.leadingAnchor constant:-10],
         [self.statusLbl.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-11],
         
-        [self.sw.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor],
+        [self.injectBtn.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor],
+         [self.injectBtn.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-12],
+         [self.injectBtn.widthAnchor constraintEqualToConstant:72],
+         [self.injectBtn.heightAnchor constraintEqualToConstant:34],
         [self.sw.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-12],
     ]];
     return self;
 }
 -(void)configure:(ZENSlot*)s idx:(NSInteger)idx {
-    _num.text = [NSString stringWithFormat:@"%02ld", (long)(idx + 1)];
-    _num.font = [UIFont monospacedSystemFontOfSize:12.5 weight:UIFontWeightBlack];
-    _num.textColor = s.locked ? [UIColor colorWithWhite:0.45 alpha:1.0] : [UIColor colorWithRed:1.0 green:0.32 blue:0.46 alpha:1.0];
+    _num.text=@"";_aimIcon.image=[UIImage systemImageNamed:@"scope"];
+    _num.font=[UIFont systemFontOfSize:1];
+    _aimIcon.tintColor=s.locked?[UIColor colorWithWhite:.55 alpha:1]:ZENRed;
     _numBadge.hidden = NO;
     _numBadge.layer.cornerRadius = 10;
     _numBadge.layer.borderWidth = 1.0;
@@ -999,17 +1010,17 @@ static void ZENSyncRemoteMedia(ZENConfig *c) {
     _accentStrip.layer.shadowOpacity = s.locked ? 0.0 : 0.90;
     _accentStrip.layer.shadowOffset = CGSizeZero;
 
-    _card.backgroundColor = s.locked ? [UIColor colorWithRed:0.05 green:0.012 blue:0.022 alpha:0.78] : [UIColor colorWithRed:0.065 green:0.015 blue:0.035 alpha:0.86];
+    _card.backgroundColor=s.locked?[UIColor colorWithWhite:.96 alpha:1]:UIColor.whiteColor;
     _card.layer.borderColor = s.locked ? [UIColor colorWithWhite:1.0 alpha:0.08].CGColor : [UIColor colorWithRed:1.0 green:0.18 blue:0.35 alpha:0.42].CGColor;
     _card.layer.borderWidth = 1.0;
     _card.layer.cornerRadius = 18;
-    _card.layer.shadowColor = [UIColor colorWithRed:0.98 green:0.12 blue:0.30 alpha:0.55].CGColor;
+    _card.layer.shadowColor=[UIColor colorWithRed:.90 green:.10 blue:.16 alpha:.22].CGColor;
     _card.layer.shadowRadius = 12;
     _card.layer.shadowOpacity = s.locked ? 0.0 : 0.25;
     _card.layer.shadowOffset = CGSizeMake(0, 4);
     
-    _name.textColor = s.locked ? [UIColor colorWithWhite:0.52 alpha:1.0] : UIColor.whiteColor;
-    self.sw.onTintColor = ZENGreen;
+    _name.textColor=s.locked?[UIColor colorWithWhite:.55 alpha:1]:[UIColor colorWithWhite:.04 alpha:1];
+    self.injectBtn.enabled=!s.locked;self.injectBtn.alpha=s.locked?.38:1.0;[self.injectBtn setTitleColor:(s.locked?[UIColor colorWithWhite:.50 alpha:1]:ZENRed) forState:UIControlStateNormal];
 }
 -(void)setStatus:(NSString*)st color:(UIColor*)c{
     self.statusLbl.text=st;self.statusLbl.textColor=c?:ZENGray;
@@ -1018,7 +1029,7 @@ static void ZENSyncRemoteMedia(ZENConfig *c) {
         _accentStrip.layer.shadowColor = ZENGreen.CGColor;
         _numBadge.backgroundColor = [ZENGreen colorWithAlphaComponent:0.18];
         _numBadge.layer.borderColor = [ZENGreen colorWithAlphaComponent:0.70].CGColor;
-        _num.textColor = ZENGreen;
+        _aimIcon.tintColor=ZENGreen;
         _card.layer.borderColor = [ZENGreen colorWithAlphaComponent:0.65].CGColor;
         _card.layer.shadowColor = ZENGreen.CGColor;
     } else {
@@ -1026,11 +1037,12 @@ static void ZENSyncRemoteMedia(ZENConfig *c) {
         _accentStrip.layer.shadowColor = ZENRed.CGColor;
         _numBadge.backgroundColor = [UIColor colorWithRed:0.95 green:0.10 blue:0.26 alpha:0.16];
         _numBadge.layer.borderColor = [UIColor colorWithRed:1.0 green:0.20 blue:0.38 alpha:0.60].CGColor;
-        _num.textColor = [UIColor colorWithRed:1.0 green:0.32 blue:0.46 alpha:1.0];
+        _aimIcon.tintColor=ZENRed;
         _card.layer.borderColor = [UIColor colorWithRed:1.0 green:0.18 blue:0.35 alpha:0.42].CGColor;
         _card.layer.shadowColor = [UIColor colorWithRed:0.98 green:0.12 blue:0.30 alpha:0.55].CGColor;
     }
 }
+-(void)injectTap:(UIButton*)b{if(self.onToggle&&self.injectBtn.enabled)self.onToggle(YES);}
 -(void)swCh:(UISwitch*)s{if(self.onToggle)self.onToggle(s.isOn);}
 @end
 
@@ -1251,79 +1263,23 @@ static void ZENStopBackgroundPlayersInView(UIView *view) {
     objc_setAssociatedObject(view, "ZENBgUpdObsKey", nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+static UIImage *ZENLogoImage(void) {
+    static UIImage *cached=nil; static dispatch_once_t onceToken;
+    dispatch_once(&onceToken,^{
+        CGFloat s=220; UIGraphicsBeginImageContextWithOptions(CGSizeMake(s,s),NO,0);
+        UIBezierPath *star=[UIBezierPath bezierPath]; CGPoint c=CGPointMake(s/2,s/2); CGFloat R=82,r=34;
+        for(NSInteger i=0;i<10;i++){CGFloat a=-M_PI_2+i*M_PI/5,rr=(i%2==0)?R:r;CGPoint p=CGPointMake(c.x+cos(a)*rr,c.y+sin(a)*rr+8);if(i==0)[star moveToPoint:p];else[star addLineToPoint:p];}
+        [star closePath]; [[UIColor colorWithWhite:0 alpha:.16]setFill]; CGContextRef ctx=UIGraphicsGetCurrentContext();CGContextSaveGState(ctx);CGContextTranslateCTM(ctx,5,7);[star fill];CGContextRestoreGState(ctx);[[UIColor colorWithRed:.95 green:.12 blue:.18 alpha:.96]setFill];[star fill];
+        void(^eye)(CGFloat,CGFloat,CGFloat)=^(CGFloat x,CGFloat y,CGFloat w){UIBezierPath*p=[UIBezierPath bezierPath];[p moveToPoint:CGPointMake(x-w/2,y)];[p addQuadCurveToPoint:CGPointMake(x+w/2,y)controlPoint:CGPointMake(x,y-w*.34)];[p addQuadCurveToPoint:CGPointMake(x-w/2,y)controlPoint:CGPointMake(x,y+w*.34)];[[UIColor whiteColor]setFill];[p fill];[[UIColor colorWithWhite:.03 alpha:1]setStroke];p.lineWidth=7;[p stroke];UIBezierPath*q=[UIBezierPath bezierPathWithOvalInRect:CGRectMake(x-w*.19,y-w*.20,w*.38,w*.38)];[[UIColor colorWithWhite:.02 alpha:1]setFill];[q fill];};
+        eye(72,112,92);eye(148,112,92);cached=UIGraphicsGetImageFromCurrentImageContext();UIGraphicsEndImageContext();
+    });return cached;
+}
 static void ZENAddModernBackground(UIView *view) {
-    view.backgroundColor = [UIColor colorWithRed:0.04 green:0.01 blue:0.02 alpha:1.0];
-    CGRect screenBounds = [UIScreen mainScreen].bounds;
-    
-    // Translucent dark overlay for crisp foreground legibility
-    UIView *dimOverlay = [[UIView alloc] initWithFrame:screenBounds];
-    dimOverlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    dimOverlay.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.35];
-    [view insertSubview:dimOverlay atIndex:0];
-
-    __weak UIView *weakTargetView = view;
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
-        NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-        NSString *customVid = [docs stringByAppendingPathComponent:@"jester_custom_bg.mp4"];
-        NSString *videoPath = [[NSFileManager defaultManager] fileExistsAtPath:customVid] ? customVid : [[NSBundle mainBundle] pathForResource:@"bg" ofType:@"mp4"];
-        if (videoPath) {
-            NSURL *videoURL = [NSURL fileURLWithPath:videoPath];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                UIView *tv = weakTargetView;
-                if (!tv) return;
-                AVPlayerItem *playerItem = [AVPlayerItem playerItemWithURL:videoURL];
-                AVQueuePlayer *player = [AVQueuePlayer queuePlayerWithItems:@[playerItem]];
-                player.volume = 0.0; // Mute audio
-                AVPlayerLooper *looper = [AVPlayerLooper playerLooperWithPlayer:player templateItem:playerItem];
-                
-                objc_setAssociatedObject(tv, "ZENPlayerLooperKey", looper, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                objc_setAssociatedObject(tv, "ZENPlayerKey", player, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                
-                AVPlayerLayer *playerLayer = [AVPlayerLayer playerLayerWithPlayer:player];
-                playerLayer.frame = screenBounds;
-                playerLayer.videoGravity = AVLayerVideoGravityResizeAspectFill;
-                [tv.layer insertSublayer:playerLayer atIndex:0];
-                [player play];
-                
-                objc_setAssociatedObject(tv, "ZENPlayerLayerKey", playerLayer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                __weak AVQueuePlayer *weakPlayer = player;
-                id obs = [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification * _Nonnull note) {
-                    [weakPlayer play];
-                }];
-                objc_setAssociatedObject(tv, "ZENFgObsKey", obs, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                id bgObs = [[NSNotificationCenter defaultCenter] addObserverForName:@"ZENCustomBGVideoUpdated" object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification * _Nonnull note) {
-                    UIView *sv = weakTargetView; if (!sv) return;
-                    NSString *dDir = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-                    NSString *cVid = [dDir stringByAppendingPathComponent:@"jester_custom_bg.mp4"];
-                    if (![[NSFileManager defaultManager] fileExistsAtPath:cVid]) return;
-                    AVPlayerLayer *pl = objc_getAssociatedObject(sv, "ZENPlayerLayerKey");
-                    AVQueuePlayer *oldP = objc_getAssociatedObject(sv, "ZENPlayerKey");
-                    if (oldP) { [oldP pause]; [oldP removeAllItems]; }
-                    AVPlayerItem *ni = [AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:cVid]];
-                    AVQueuePlayer *np = [AVQueuePlayer queuePlayerWithItems:@[ni]];
-                    np.volume = 0.0;
-                    AVPlayerLooper *nl = [AVPlayerLooper playerLooperWithPlayer:np templateItem:ni];
-                    objc_setAssociatedObject(sv, "ZENPlayerLooperKey", nl, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                    objc_setAssociatedObject(sv, "ZENPlayerKey", np, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                    if (pl) { pl.player = np; }
-                    [np play];
-                }];
-                objc_setAssociatedObject(tv, "ZENBgUpdObsKey", bgObs, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            });
-        } else {
-            UIImage *gifImg = ZENLoadAnimatedGIF(@"main bg.gif");
-            if (gifImg) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    UIImageView *bgGifView = [[UIImageView alloc] initWithFrame:screenBounds];
-                    bgGifView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-                    bgGifView.contentMode = UIViewContentModeScaleAspectFill;
-                    bgGifView.clipsToBounds = YES;
-                    bgGifView.image = gifImg;
-                    [view insertSubview:bgGifView atIndex:0];
-                });
-            }
-        }
-    });
+    if(!view)return;view.backgroundColor=UIColor.whiteColor;
+    UIImageView*emblem=[[UIImageView alloc]initWithImage:ZENLogoImage()];emblem.translatesAutoresizingMaskIntoConstraints=NO;emblem.contentMode=UIViewContentModeScaleAspectFit;emblem.alpha=.10;[view insertSubview:emblem atIndex:0];
+    UIView*glow=[UIView new];glow.translatesAutoresizingMaskIntoConstraints=NO;glow.backgroundColor=[UIColor colorWithRed:1 green:.08 blue:.16 alpha:.055];glow.layer.cornerRadius=160;glow.layer.shadowColor=[UIColor colorWithRed:1 green:.08 blue:.16 alpha:.25].CGColor;glow.layer.shadowRadius=90;glow.layer.shadowOpacity=.5;[view insertSubview:glow atIndex:0];
+    UIView*line=[UIView new];line.translatesAutoresizingMaskIntoConstraints=NO;line.backgroundColor=[UIColor colorWithRed:.90 green:.03 blue:.08 alpha:.06];line.layer.cornerRadius=2;[view insertSubview:line atIndex:0];
+    [NSLayoutConstraint activateConstraints:@[[emblem.trailingAnchor constraintEqualToAnchor:view.trailingAnchor constant:54],[emblem.topAnchor constraintEqualToAnchor:view.topAnchor constant:54],[emblem.widthAnchor constraintEqualToConstant:360],[emblem.heightAnchor constraintEqualToConstant:360],[glow.trailingAnchor constraintEqualToAnchor:view.trailingAnchor constant:70],[glow.topAnchor constraintEqualToAnchor:view.topAnchor constant:-90],[glow.widthAnchor constraintEqualToConstant:280],[glow.heightAnchor constraintEqualToConstant:280],[line.leadingAnchor constraintEqualToAnchor:view.leadingAnchor constant:18],[line.topAnchor constraintEqualToAnchor:view.topAnchor constant:110],[line.widthAnchor constraintEqualToConstant:54],[line.heightAnchor constraintEqualToConstant:3]]];
 }
 
 // ── Falling Particle Effect (CAEmitterLayer) ───────────────────────
@@ -1452,7 +1408,7 @@ static void ZENApplyModernButton(UIButton *btn) {
     UIActivityIndicatorView*_sp;
     UIView*_card;
 }
--(UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleLightContent;}
+-(UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleDarkContent;}
 -(void)viewDidLoad{
     [super viewDidLoad];
     if (FFKernelExploitSupported()) {
@@ -1464,7 +1420,7 @@ static void ZENApplyModernButton(UIButton *btn) {
         ZENAddFallingParticles(self.view);
     });
 
-    // JESTER EXTERNAL Unified Dark-Red Header Emblem
+    // ZEN PROXY Unified Dark-Red Header Emblem
     UIView *heroRing = [UIView new]; heroRing.translatesAutoresizingMaskIntoConstraints = NO;
     heroRing.backgroundColor = [UIColor colorWithRed:0.10 green:0.015 blue:0.025 alpha:0.92];
     heroRing.layer.cornerRadius = 36;
@@ -1483,7 +1439,7 @@ static void ZENApplyModernButton(UIButton *btn) {
     heroImg.tintColor = ZENRed;
     [heroRing addSubview:heroImg];
 
-    // Full Crimson Glass Banner for JESTER EXTERNAL
+    // Full Crimson Glass Banner for ZEN PROXY
     UIView*badge=ZENGlassView(18);badge.translatesAutoresizingMaskIntoConstraints=NO;
     badge.backgroundColor=[UIColor colorWithRed:0.14 green:0.015 blue:0.03 alpha:0.92];
     badge.layer.cornerRadius=18;badge.layer.borderColor=[ZENRed colorWithAlphaComponent:0.80].CGColor;
@@ -1492,8 +1448,8 @@ static void ZENApplyModernButton(UIButton *btn) {
     [self.view addSubview:badge];
     
     UILabel*badgeLbl=[UILabel new];badgeLbl.translatesAutoresizingMaskIntoConstraints=NO;
-    NSMutableAttributedString*badgeAtt=[[NSMutableAttributedString alloc]initWithString:@"JESTER EXTERNAL"];
-    [badgeAtt addAttribute:NSForegroundColorAttributeName value:[UIColor colorWithRed:0.98 green:0.92 blue:0.93 alpha:1.0] range:NSMakeRange(0, badgeAtt.length)];
+    NSMutableAttributedString*badgeAtt=[[NSMutableAttributedString alloc]initWithString:@"ZEN PROXY"];
+    [badgeAtt addAttribute:NSForegroundColorAttributeName value:[UIColor colorWithWhite:.04 alpha:1] range:NSMakeRange(0, badgeAtt.length)];
     [badgeAtt addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:18 weight:UIFontWeightBlack] range:NSMakeRange(0, badgeAtt.length)];
     [badgeAtt addAttribute:NSKernAttributeName value:@2.8 range:NSMakeRange(0, badgeAtt.length)];
     badgeLbl.attributedText=badgeAtt;
@@ -1820,7 +1776,7 @@ static void ZENApplyModernButton(UIButton *btn) {
     CALayer *_secHand, *_minHand, *_hrHand;
 }
 -(void)dealloc{[_clockTimer invalidate];_clockTimer=nil;}
--(UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleLightContent;}
+-(UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleDarkContent;}
 -(NSArray<ZENSlot*>*)currentSlots{
     if(!_cfg || _tab==4)return @[];
     NSArray<ZENSlot*>*raw = nil;
@@ -2561,7 +2517,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     }
     
     UIView *overlay = [[UIView alloc] initWithFrame:self.view.bounds];
-    overlay.backgroundColor = [UIColor colorWithRed:0.04 green:0.01 blue:0.02 alpha:0.98];
+    overlay.backgroundColor=UIColor.whiteColor;
     overlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _modeOverlay = overlay;
     
@@ -2577,12 +2533,12 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     modeLogo.contentMode = UIViewContentModeScaleAspectFill;
     modeLogo.layer.cornerRadius = 26; modeLogo.layer.masksToBounds = YES;
     modeLogo.layer.borderWidth = 1.5; modeLogo.layer.borderColor = [ZENRed colorWithAlphaComponent:0.8].CGColor;
-    modeLogo.image = [UIImage imageNamed:@"app_logo"] ?: [UIImage systemImageNamed:@"crown.fill"];
+    modeLogo.image=ZENLogoImage();
     [typeView addSubview:modeLogo];
 
     UILabel*brand=[UILabel new];brand.translatesAutoresizingMaskIntoConstraints=NO;
-    NSMutableAttributedString*bAtt=[[NSMutableAttributedString alloc]initWithString:@"JESTER EXTERNAL"];
-    [bAtt addAttribute:NSForegroundColorAttributeName value:[UIColor colorWithRed:0.98 green:0.92 blue:0.93 alpha:1.0] range:NSMakeRange(0,bAtt.length)];
+    NSMutableAttributedString*bAtt=[[NSMutableAttributedString alloc]initWithString:@"ZEN"];
+    [bAtt addAttribute:NSForegroundColorAttributeName value:[UIColor colorWithWhite:.04 alpha:1] range:NSMakeRange(0,bAtt.length)];
     [bAtt addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:23 weight:UIFontWeightBlack] range:NSMakeRange(0,bAtt.length)];
     [bAtt addAttribute:NSKernAttributeName value:@2.6 range:NSMakeRange(0,bAtt.length)];
     brand.attributedText=bAtt;
@@ -2599,7 +2555,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [typeView addSubview:headerSub];
     
     UIView *modePanel = [UIView new]; modePanel.translatesAutoresizingMaskIntoConstraints = NO;
-    modePanel.backgroundColor = [UIColor colorWithRed:0.07 green:0.012 blue:0.022 alpha:0.94];
+    modePanel.backgroundColor=UIColor.whiteColor;
     modePanel.layer.cornerRadius = 24;
     modePanel.layer.borderWidth = 1.1;
     modePanel.layer.borderColor = [ZENRed colorWithAlphaComponent:0.42].CGColor;
@@ -2610,13 +2566,13 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     titleLbl.translatesAutoresizingMaskIntoConstraints = NO;
     titleLbl.text = @"SELECT YOUR INSTALLED CLIENT";
     titleLbl.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightBold];
-    titleLbl.textColor = [UIColor colorWithWhite:0.68 alpha:1.0];
+    titleLbl.textColor=[UIColor colorWithWhite:.30 alpha:1];
     titleLbl.textAlignment = NSTextAlignmentCenter;
     [modePanel addSubview:titleLbl];
     
     UIButton *btnNormal = [UIButton buttonWithType:UIButtonTypeCustom];
     btnNormal.translatesAutoresizingMaskIntoConstraints = NO;
-    btnNormal.backgroundColor = [UIColor colorWithRed:0.12 green:0.02 blue:0.035 alpha:0.96];
+    btnNormal.backgroundColor=UIColor.whiteColor;
     btnNormal.layer.cornerRadius = 18;
     btnNormal.layer.borderWidth = 1.3;
     btnNormal.layer.borderColor = [UIColor colorWithRed:0.20 green:0.85 blue:0.45 alpha:0.65].CGColor;
@@ -2637,12 +2593,12 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     lblNormalTitle.translatesAutoresizingMaskIntoConstraints = NO;
     lblNormalTitle.text = @"FREE FIRE NORMAL";
     lblNormalTitle.font = [UIFont systemFontOfSize:17.5 weight:UIFontWeightBlack];
-    lblNormalTitle.textColor = UIColor.whiteColor;
+    lblNormalTitle.textColor=[UIColor colorWithWhite:.04 alpha:1];
     [btnNormal addSubview:lblNormalTitle];
     
     UIButton *btnMax = [UIButton buttonWithType:UIButtonTypeCustom];
     btnMax.translatesAutoresizingMaskIntoConstraints = NO;
-    btnMax.backgroundColor = [UIColor colorWithRed:0.14 green:0.02 blue:0.035 alpha:0.96];
+    btnMax.backgroundColor=UIColor.whiteColor;
     btnMax.layer.cornerRadius = 18;
     btnMax.layer.borderWidth = 1.4;
     btnMax.layer.borderColor = [ZENRed colorWithAlphaComponent:0.85].CGColor;
@@ -2663,7 +2619,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     lblMaxTitle.translatesAutoresizingMaskIntoConstraints = NO;
     lblMaxTitle.text = @"FREE FIRE MAX";
     lblMaxTitle.font = [UIFont systemFontOfSize:17.5 weight:UIFontWeightBlack];
-    lblMaxTitle.textColor = UIColor.whiteColor;
+    lblMaxTitle.textColor=[UIColor colorWithWhite:.04 alpha:1];
     [btnMax addSubview:lblMaxTitle];
     
     [NSLayoutConstraint activateConstraints:@[
@@ -2781,7 +2737,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     
     UILabel *headerTitle = [UILabel new];
     headerTitle.translatesAutoresizingMaskIntoConstraints = NO;
-    headerTitle.text = @"JESTER EXTERNAL";
+    headerTitle.text = @"ZEN PROXY";
     headerTitle.font = [UIFont systemFontOfSize:22 weight:UIFontWeightBlack];
     headerTitle.textColor = UIColor.whiteColor;
     [content addSubview:headerTitle];
@@ -2903,7 +2859,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     card3.backgroundColor = [UIColor colorWithRed:0.06 green:0.02 blue:0.035 alpha:0.92];
     [content addSubview:card3];
     
-    UIView *appRow1 = [self createAccountRowWithIcon:@"info.circle" title:@"Name" rightValue:@"JESTER EXTERNAL"];
+    UIView *appRow1 = [self createAccountRowWithIcon:@"info.circle" title:@"Name" rightValue:@"ZEN PROXY"];
     [card3 addSubview:appRow1];
     
     UIView *appRow2 = [self createAccountRowWithIcon:@"square.stack.3d.up" title:@"Version" rightValue:@"3.0"];
@@ -3925,13 +3881,13 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [self showGameModeSelectionWithInitialTab:1];
 }
 -(void)buildUI{
-    // Top Header Bar: Only JESTER EXTERNAL + CHANNEL button
+    // Top Header Bar: Only ZEN PROXY + CHANNEL button
     UIView *brand = [UIView new]; brand.translatesAutoresizingMaskIntoConstraints = NO;
-    brand.backgroundColor = [UIColor colorWithRed:0.085 green:0.014 blue:0.024 alpha:0.96];
+    brand.backgroundColor=UIColor.whiteColor;
     brand.layer.cornerRadius = 18;
     brand.layer.borderWidth = 1.2;
     brand.layer.borderColor = [ZENRed colorWithAlphaComponent:0.55].CGColor;
-    brand.layer.shadowColor = ZENRed.CGColor; brand.layer.shadowRadius = 14; brand.layer.shadowOpacity = 0.30; brand.layer.shadowOffset = CGSizeZero;
+    brand.layer.shadowColor=[UIColor colorWithWhite:0 alpha:.14].CGColor;brand.layer.shadowRadius=12;brand.layer.shadowOpacity=.28; brand.layer.shadowOffset = CGSizeZero;
     [self.view addSubview:brand];
 
     UIImageView *hIcon = [UIImageView new]; hIcon.translatesAutoresizingMaskIntoConstraints = NO;
@@ -3939,19 +3895,19 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     hIcon.contentMode = UIViewContentModeScaleAspectFill;
     hIcon.layer.cornerRadius = 12; hIcon.layer.masksToBounds = YES;
     hIcon.layer.borderWidth = 1.0; hIcon.layer.borderColor = [ZENRed colorWithAlphaComponent:0.75].CGColor;
-    hIcon.image = [UIImage imageNamed:@"app_logo"] ?: [UIImage systemImageNamed:@"crown.fill"];
+    hIcon.image=ZENLogoImage();
     [brand addSubview:hIcon];
 
     UILabel *hTitle = [UILabel new]; hTitle.translatesAutoresizingMaskIntoConstraints = NO;
     hTitle.userInteractionEnabled = NO;
-    NSMutableAttributedString*bAtt=[[NSMutableAttributedString alloc]initWithString:@"JESTER EXTERNAL"];
-    [bAtt addAttribute:NSForegroundColorAttributeName value:[UIColor colorWithRed:0.99 green:0.94 blue:0.95 alpha:1.0] range:NSMakeRange(0,bAtt.length)];
+    NSMutableAttributedString*bAtt=[[NSMutableAttributedString alloc]initWithString:@"ZEN PROXY"];
+    [bAtt addAttribute:NSForegroundColorAttributeName value:[UIColor colorWithWhite:.04 alpha:1] range:NSMakeRange(0,bAtt.length)];
     [bAtt addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:17.5 weight:UIFontWeightBlack] range:NSMakeRange(0,bAtt.length)];
     [bAtt addAttribute:NSKernAttributeName value:@1.6 range:NSMakeRange(0,bAtt.length)];
     hTitle.attributedText=bAtt;
     hTitle.adjustsFontSizeToFitWidth = YES; hTitle.minimumScaleFactor = 0.72;
     [hTitle setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-    hTitle.layer.shadowColor = ZENRed.CGColor; hTitle.layer.shadowRadius = 9; hTitle.layer.shadowOpacity = 0.85; hTitle.layer.shadowOffset = CGSizeZero;
+    hTitle.layer.shadowColor=ZENRed.CGColor;hTitle.layer.shadowRadius=7;hTitle.layer.shadowOpacity=.28; hTitle.layer.shadowOffset = CGSizeZero;
     [brand addSubview:hTitle];
 
     [NSLayoutConstraint activateConstraints:@[
@@ -3964,10 +3920,10 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [hTitle.trailingAnchor constraintLessThanOrEqualToAnchor:brand.trailingAnchor constant:-12],
     ]];
 
-    // Aesthetic non-clickable TYPE :- FF NORMAL pill below JESTER EXTERNAL
+    // Aesthetic non-clickable TYPE :- FF NORMAL pill below ZEN PROXY
     UIView *typePill = [UIView new]; typePill.translatesAutoresizingMaskIntoConstraints = NO;
-    typePill.userInteractionEnabled = NO;
-    typePill.backgroundColor = [UIColor colorWithRed:0.08 green:0.015 blue:0.025 alpha:0.92];
+    typePill.userInteractionEnabled=YES;UITapGestureRecognizer*typeTap=[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(showGameModeSelection)];[typePill addGestureRecognizer:typeTap];
+    typePill.backgroundColor=UIColor.whiteColor;
     typePill.layer.cornerRadius = 12;
     typePill.layer.borderWidth = 1.0;
     typePill.layer.borderColor = [ZENRed colorWithAlphaComponent:0.45].CGColor;
@@ -3987,19 +3943,19 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     UILabel*poLeft=[UILabel new];poLeft.translatesAutoresizingMaskIntoConstraints=NO;
     poLeft.tag = 7771;
     poLeft.text = @"AIMBOT SLOTS";
-    poLeft.textColor = UIColor.whiteColor;
+    poLeft.textColor=[UIColor colorWithWhite:.04 alpha:1];
     poLeft.font = [UIFont systemFontOfSize:12 weight:UIFontWeightBlack];
     [self.view addSubview:poLeft];
 
     // Sleek compact METHOD pill aligned right on AIMBOT SLOTS header row
     _methodBtn = [UIButton buttonWithType:UIButtonTypeSystem]; _methodBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    _methodBtn.backgroundColor = [UIColor colorWithRed:0.24 green:0.025 blue:0.055 alpha:0.95];
+    _methodBtn.backgroundColor=UIColor.whiteColor;
     _methodBtn.layer.cornerRadius = 11;
     _methodBtn.layer.borderWidth = 0.9;
     _methodBtn.layer.borderColor = [ZENRed colorWithAlphaComponent:0.75].CGColor;
     _methodBtn.contentEdgeInsets = UIEdgeInsetsMake(4, 11, 4, 11);
     [_methodBtn setTitle:@"METHOD ▸" forState:0];
-    [_methodBtn setTitleColor:[UIColor colorWithRed:0.99 green:0.88 blue:0.90 alpha:1.0] forState:0];
+    [_methodBtn setTitleColor:ZENRed forState:0];
     _methodBtn.titleLabel.font = [UIFont systemFontOfSize:10 weight:UIFontWeightBlack];
     [_methodBtn addTarget:self action:@selector(openMethodModal) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:_methodBtn];
@@ -4016,7 +3972,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     
     // Floating Pill Bottom Option Dock (UIStackView collapses locked tabs with zero gaps!)
     UIView*tabBar=[[UIView alloc]init];tabBar.translatesAutoresizingMaskIntoConstraints=NO;
-    tabBar.backgroundColor=[UIColor colorWithRed:0.06 green:0.012 blue:0.024 alpha:0.95];
+    tabBar.backgroundColor=UIColor.whiteColor;
     tabBar.layer.cornerRadius=26;
     tabBar.layer.borderWidth=1.1;
     tabBar.layer.borderColor=[ZENRed colorWithAlphaComponent:0.50].CGColor;
@@ -4028,7 +3984,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     _tabBar = tabBar;
     
     UIView*tabIndicator=[[UIView alloc]initWithFrame:CGRectMake(6, 6, 60, 42)];
-    tabIndicator.backgroundColor=[ZENRed colorWithAlphaComponent:0.32];
+    tabIndicator.backgroundColor=[ZENRed colorWithAlphaComponent:.12];
     tabIndicator.tag=999;
     tabIndicator.layer.cornerRadius=19;
     tabIndicator.layer.borderWidth=1.0;
@@ -4048,8 +4004,8 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         tb.titleLabel.font=[UIFont systemFontOfSize:(i==0?10.0:9.0) weight:(i==0?UIFontWeightBlack:UIFontWeightSemibold)];
         tb.titleLabel.adjustsFontSizeToFitWidth=YES;
         tb.titleLabel.minimumScaleFactor=0.70;
-        tb.tintColor=(i==0?UIColor.whiteColor:[UIColor colorWithWhite:0.50 alpha:1.0]);
-        [tb setTitleColor:(i==0?UIColor.whiteColor:[UIColor colorWithWhite:0.50 alpha:1.0]) forState:0];
+        tb.tintColor=(i==0?ZENRed:[UIColor colorWithWhite:.38 alpha:1]);
+        [tb setTitleColor:(i==0?ZENRed:[UIColor colorWithWhite:.38 alpha:1]) forState:0];
         tb.tag=i;[tb addTarget:self action:@selector(tabTap:) forControlEvents:UIControlEventTouchUpInside];
         [btns addObject:tb];
     }
@@ -4115,8 +4071,8 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 
 -(void)refreshModeLabels {
     BOOL isMax = [self.selectedGameMode isEqualToString:@"FFMAX"];
-    _modeBadgeLbl.text = isMax ? @"TYPE FF MAX" : @"TYPE FF NORMAL";
-    _modeBadgeLbl.textColor = isMax ? [UIColor colorWithRed:1.0 green:0.75 blue:0.2 alpha:1.0] : [UIColor colorWithRed:0.25 green:0.88 blue:0.45 alpha:1.0];
+    _modeBadgeLbl.text=@"FREE FIRE";
+    _modeBadgeLbl.textColor=ZENRed;
     if (_cleanCacheBtn) {
         [_cleanCacheBtn setTitle:(isMax ? @"CLEAR FF MAX CACHE" : @"CLEAR FF NORMAL CACHE") forState:0];
         _cleanCacheBtn.layer.borderColor = (isMax ? [ZENRed colorWithAlphaComponent:0.75] : [ZENGreen colorWithAlphaComponent:0.65]).CGColor;
@@ -4137,7 +4093,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 
     // 1. Aesthetic Animated Clock Status Card (no countdown)
     UIView *clockCard = [UIView new]; clockCard.translatesAutoresizingMaskIntoConstraints = NO;
-    clockCard.backgroundColor = [UIColor colorWithRed:0.08 green:0.015 blue:0.025 alpha:0.95];
+    clockCard.backgroundColor=UIColor.whiteColor;
     clockCard.layer.cornerRadius = 20; clockCard.clipsToBounds = YES;
     clockCard.layer.borderWidth = 1.2; clockCard.layer.borderColor = [ZENRed colorWithAlphaComponent:0.55].CGColor;
     [content addSubview:clockCard];
@@ -4170,13 +4126,13 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     UILabel *tHead = [UILabel new]; tHead.translatesAutoresizingMaskIntoConstraints = NO;
     tHead.text = @"LIVE LICENSE TIMER";
     tHead.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightBold];
-    tHead.textColor = [UIColor colorWithRed:0.92 green:0.35 blue:0.42 alpha:1.0];
+    tHead.textColor=ZENRed;
     [clockCard addSubview:tHead];
 
     _timerLbl = [UILabel new]; _timerLbl.translatesAutoresizingMaskIntoConstraints = NO;
     _timerLbl.text = @"--:--:--";
     _timerLbl.font = [UIFont monospacedSystemFontOfSize:22 weight:UIFontWeightBlack];
-    _timerLbl.textColor = UIColor.whiteColor;
+    _timerLbl.textColor=[UIColor colorWithWhite:.04 alpha:1];
     [clockCard addSubview:_timerLbl];
 
     _timerStatusLbl = [UILabel new]; _timerStatusLbl.translatesAutoresizingMaskIntoConstraints = NO;
@@ -4187,7 +4143,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 
     // 2. Game Cache Cleaner (Single button for selected game) + Select Type
     UIView *cacheCard = [UIView new]; cacheCard.translatesAutoresizingMaskIntoConstraints = NO;
-    cacheCard.backgroundColor = [UIColor colorWithRed:0.08 green:0.015 blue:0.025 alpha:0.95];
+    cacheCard.backgroundColor=UIColor.whiteColor;
     cacheCard.layer.cornerRadius = 20;
     cacheCard.layer.borderWidth = 1.1; cacheCard.layer.borderColor = [ZENRed colorWithAlphaComponent:0.45].CGColor;
     [content addSubview:cacheCard];
@@ -4195,13 +4151,13 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     UILabel *cHead = [UILabel new]; cHead.translatesAutoresizingMaskIntoConstraints = NO;
     cHead.text = @"GAME CACHE CLEANER";
     cHead.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightBold];
-    cHead.textColor = [UIColor colorWithRed:0.92 green:0.35 blue:0.42 alpha:1.0];
+    cHead.textColor=ZENRed;
     [cacheCard addSubview:cHead];
 
     _cleanCacheBtn = [UIButton buttonWithType:UIButtonTypeSystem]; _cleanCacheBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    _cleanCacheBtn.backgroundColor = [UIColor colorWithRed:0.18 green:0.025 blue:0.045 alpha:0.95];
+    _cleanCacheBtn.backgroundColor=UIColor.whiteColor;
     _cleanCacheBtn.layer.cornerRadius = 14; _cleanCacheBtn.layer.borderWidth = 1.1;
-    [_cleanCacheBtn setTitleColor:UIColor.whiteColor forState:0];
+    [_cleanCacheBtn setTitleColor:[UIColor colorWithWhite:.04 alpha:1] forState:0];
     _cleanCacheBtn.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightBlack];
     [_cleanCacheBtn addTarget:self action:@selector(cleanGameCacheTap:) forControlEvents:UIControlEventTouchUpInside];
     [cacheCard addSubview:_cleanCacheBtn];
@@ -4217,53 +4173,53 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [cacheCard addSubview:_cacheStatusLbl];
 
     UIButton *selectTypeBtn = [UIButton buttonWithType:UIButtonTypeSystem]; selectTypeBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    selectTypeBtn.backgroundColor = [UIColor colorWithRed:0.14 green:0.02 blue:0.035 alpha:0.95];
+    selectTypeBtn.backgroundColor=UIColor.whiteColor;
     selectTypeBtn.layer.cornerRadius = 14; selectTypeBtn.layer.borderWidth = 1.0; selectTypeBtn.layer.borderColor = [ZENRed colorWithAlphaComponent:0.65].CGColor;
     [selectTypeBtn setTitle:@"SELECT TYPE (FF NORMAL / FF MAX)" forState:0];
-    [selectTypeBtn setTitleColor:UIColor.whiteColor forState:0];
+    [selectTypeBtn setTitleColor:[UIColor colorWithWhite:.04 alpha:1] forState:0];
     selectTypeBtn.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightBlack];
     [selectTypeBtn addTarget:self action:@selector(showGameModeSelection) forControlEvents:UIControlEventTouchUpInside];
     [cacheCard addSubview:selectTypeBtn];
 
     UIButton *notifBtn = [UIButton buttonWithType:UIButtonTypeSystem]; notifBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    notifBtn.backgroundColor = [UIColor colorWithRed:0.14 green:0.02 blue:0.035 alpha:0.95];
+    notifBtn.backgroundColor=UIColor.whiteColor;
     notifBtn.layer.cornerRadius = 14; notifBtn.layer.borderWidth = 1.0; notifBtn.layer.borderColor = [ZENRed colorWithAlphaComponent:0.65].CGColor;
     [notifBtn setTitle:@"NOTIFICATIONS & NOTICE" forState:0];
-    [notifBtn setTitleColor:UIColor.whiteColor forState:0];
+    [notifBtn setTitleColor:[UIColor colorWithWhite:.04 alpha:1] forState:0];
     notifBtn.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightBlack];
     [notifBtn addTarget:self action:@selector(openNotificationsModal) forControlEvents:UIControlEventTouchUpInside];
     [cacheCard addSubview:notifBtn];
 
     UIButton *sysChannelBtn = [UIButton buttonWithType:UIButtonTypeSystem]; sysChannelBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    sysChannelBtn.backgroundColor = [UIColor colorWithRed:0.14 green:0.02 blue:0.035 alpha:0.95];
+    sysChannelBtn.backgroundColor=UIColor.whiteColor;
     sysChannelBtn.layer.cornerRadius = 14; sysChannelBtn.layer.borderWidth = 1.0; sysChannelBtn.layer.borderColor = [ZENRed colorWithAlphaComponent:0.65].CGColor;
     [sysChannelBtn setTitle:@"OFFICIAL CHANNEL" forState:0];
-    [sysChannelBtn setTitleColor:UIColor.whiteColor forState:0];
+    [sysChannelBtn setTitleColor:[UIColor colorWithWhite:.04 alpha:1] forState:0];
     sysChannelBtn.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightBlack];
     [sysChannelBtn addTarget:self action:@selector(openTG) forControlEvents:UIControlEventTouchUpInside];
     [cacheCard addSubview:sysChannelBtn];
 
     UIView *muteRow = [UIView new]; muteRow.translatesAutoresizingMaskIntoConstraints = NO;
-    muteRow.backgroundColor = [UIColor colorWithRed:0.12 green:0.018 blue:0.03 alpha:0.90];
+    muteRow.backgroundColor=[UIColor colorWithWhite:.97 alpha:1];
     muteRow.layer.cornerRadius = 12; muteRow.layer.borderWidth = 0.8; muteRow.layer.borderColor = [ZENRed colorWithAlphaComponent:0.35].CGColor;
     [cacheCard addSubview:muteRow];
 
     UILabel *muteLbl = [UILabel new]; muteLbl.translatesAutoresizingMaskIntoConstraints = NO;
     muteLbl.text = @"MUTE ALL SOUNDS";
     muteLbl.font = [UIFont systemFontOfSize:12 weight:UIFontWeightBold];
-    muteLbl.textColor = UIColor.whiteColor;
+    muteLbl.textColor=[UIColor colorWithWhite:.04 alpha:1];
     [muteRow addSubview:muteLbl];
 
     UISwitch *muteSw = [UISwitch new]; muteSw.translatesAutoresizingMaskIntoConstraints = NO;
     muteSw.onTintColor = ZENRed;
     muteSw.transform = CGAffineTransformMakeScale(0.80, 0.80);
-    muteSw.on = [[NSUserDefaults standardUserDefaults] boolForKey:@"jester_sound_muted"];
+    muteSw.on=NO;[[NSUserDefaults standardUserDefaults]setBool:NO forKey:@"jester_sound_muted"];
     [muteSw addTarget:self action:@selector(muteSwitchChanged:) forControlEvents:UIControlEventValueChanged];
     [muteRow addSubview:muteSw];
 
     // 3. Device, Key & Version Info Card
     UIView *infoCard = [UIView new]; infoCard.translatesAutoresizingMaskIntoConstraints = NO;
-    infoCard.backgroundColor = [UIColor colorWithRed:0.08 green:0.015 blue:0.025 alpha:0.95];
+    infoCard.backgroundColor=UIColor.whiteColor;
     infoCard.layer.cornerRadius = 20;
     infoCard.layer.borderWidth = 1.1; infoCard.layer.borderColor = [ZENRed colorWithAlphaComponent:0.45].CGColor;
     [content addSubview:infoCard];
@@ -4274,7 +4230,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     NSString *devStr = [NSString stringWithFormat:@"%@ • iOS %@", [UIDevice currentDevice].model, [UIDevice currentDevice].systemVersion];
 
     NSString *tierDisp = ([[[NSUserDefaults standardUserDefaults] stringForKey:kKeyTier] ?: @"premium" uppercaseString]);
-    UIView *r1 = [self createAccountRowWithIcon:@"app.badge" title:@"App Version" rightValue:@"JESTER EXTERNAL v3.0"];
+    UIView *r1 = [self createAccountRowWithIcon:@"app.badge" title:@"App Version" rightValue:@"ZEN PROXY v3.0"];
     UIView *r2 = [self createAccountRowWithIcon:@"iphone" title:@"Device & OS" rightValue:devStr];
     UIView *r3 = [self createAccountRowWithIcon:@"cpu" title:@"HWID" rightValue:hwidShort];
     UIView *r4 = [self createAccountRowWithIcon:@"key.fill" title:@"License Key" rightValue:savedKey];
@@ -4454,7 +4410,7 @@ static void ZENShowTopBannerNotification(NSString *title, NSString *body) {
         [banner addSubview:ico];
 
         UILabel *tL = [[UILabel alloc] initWithFrame:CGRectMake(66, 13, w - 122, 20)];
-        tL.text = title.length ? title : @"JESTER EXTERNAL";
+        tL.text = title.length ? title : @"ZEN PROXY";
         tL.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
         tL.textColor = UIColor.whiteColor;
         [banner addSubview:tL];
@@ -4514,7 +4470,7 @@ static BOOL ZENShownChannelGate = NO;
                 NSString *nid = [NSString stringWithFormat:@"%@", n[@"id"] ?: @""];
                 if (!nid.length || [seen containsObject:nid]) continue;
                 [toSave addObject:nid];
-                NSString *tStr = [n[@"title"] isKindOfClass:NSString.class] ? n[@"title"] : @"JESTER EXTERNAL";
+                NSString *tStr = [n[@"title"] isKindOfClass:NSString.class] ? n[@"title"] : @"ZEN PROXY";
                 NSString *bStr = [n[@"body"] isKindOfClass:NSString.class] ? n[@"body"] : @"";
                 if (canSystemBanner) {
                     UNMutableNotificationContent *content = [UNMutableNotificationContent new];
@@ -4759,7 +4715,7 @@ static BOOL ZENShownChannelGate = NO;
     UIActivityIndicatorView *_sp;
     UILabel *_statusMsg;
 }
--(UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
+-(UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleDarkContent; }
 -(void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor blackColor];
@@ -4841,7 +4797,7 @@ static BOOL ZENShownChannelGate = NO;
     // Footer label ZEN EXTERNAL
     UILabel *foot = [UILabel new];
     foot.translatesAutoresizingMaskIntoConstraints = NO;
-    foot.text = @"JESTER EXTERNAL";
+    foot.text = @"ZEN PROXY";
     foot.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightBold];
     foot.textColor = [UIColor colorWithWhite:1.0 alpha:0.25];
     foot.textAlignment = NSTextAlignmentCenter;
@@ -5014,7 +4970,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     BOOL _askedAllowPopup;
 }
 
--(UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
+-(UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleDarkContent; }
 
 -(void)viewDidLoad {
     [super viewDidLoad];
@@ -5037,7 +4993,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
 }
 
 -(void)showAllowFilesAlert {
-    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"\"JESTER EXTERNAL\" Would Like to Access Your Files"
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"\"ZEN PROXY\" Would Like to Access Your Files"
                                                                 message:@"Select \"On My iPhone\" (or ESign folder) to scan Filza, 3105, WQ Files & other Externals."
                                                          preferredStyle:UIAlertControllerStyleAlert];
     __weak typeof(self) ws = self;
@@ -5467,7 +5423,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
 
 // ── ZENInjectorVC ─────────────────────────────────────────────────
 @implementation ZENInjectorVC
--(UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleLightContent;}
+-(UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleDarkContent;}
 -(UIViewController*)childViewControllerForStatusBarStyle{return self.childViewControllers.lastObject;}
 -(void)viewDidLoad{
     [super viewDidLoad];
@@ -5513,7 +5469,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     [loadRing addSubview:loadLogo];
 
     UILabel *loadBrand = [UILabel new]; loadBrand.translatesAutoresizingMaskIntoConstraints = NO;
-    NSMutableAttributedString *lbAtt = [[NSMutableAttributedString alloc] initWithString:@"JESTER EXTERNAL"];
+    NSMutableAttributedString *lbAtt = [[NSMutableAttributedString alloc] initWithString:@"ZEN PROXY"];
     [lbAtt addAttribute:NSForegroundColorAttributeName value:[UIColor colorWithRed:0.98 green:0.93 blue:0.94 alpha:1.0] range:NSMakeRange(0, lbAtt.length)];
     [lbAtt addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:22 weight:UIFontWeightBlack] range:NSMakeRange(0, lbAtt.length)];
     [lbAtt addAttribute:NSKernAttributeName value:@2.6 range:NSMakeRange(0, lbAtt.length)];
@@ -5640,7 +5596,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         if (!ZENAntiCrackCheck()) {
-            [self showBlockingGateWithTitle:@"SECURITY ALERT" message:@"Debugger or hooking framework detected.\nRemove tweaks/debugger and reopen JESTER EXTERNAL." canRetry:NO];
+            [self showBlockingGateWithTitle:@"SECURITY ALERT" message:@"Debugger or hooking framework detected.\nRemove tweaks/debugger and reopen ZEN PROXY." canRetry:NO];
             [UIView animateWithDuration:0.35 animations:^{ loader.alpha = 0; } completion:^(BOOL f){ [loader removeFromSuperview]; }];
             return;
         }
@@ -5768,7 +5724,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     [card addSubview:t];
 
     UILabel *m = [UILabel new]; m.translatesAutoresizingMaskIntoConstraints = NO;
-    m.text = [NSString stringWithFormat:@"iOS %@ is not supported by JESTER EXTERNAL.\nUpgrade or use a supported iOS version.", [UIDevice currentDevice].systemVersion];
+    m.text = [NSString stringWithFormat:@"iOS %@ is not supported by ZEN PROXY.\nUpgrade or use a supported iOS version.", [UIDevice currentDevice].systemVersion];
     m.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
     m.textColor = [UIColor colorWithWhite:0.75 alpha:1.0]; m.textAlignment = NSTextAlignmentCenter; m.numberOfLines = 0;
     [card addSubview:m];
