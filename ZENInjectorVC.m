@@ -1303,40 +1303,6 @@ static void zenHalfOval(CGContextRef c,CGFloat cx,CGFloat cy,CGFloat rx,CGFloat 
         CGContextSetFillColorWithColor(c,crimson.CGColor); zenCircle(c,x,y,r);
     }
 
-    CGFloat f=540.0/940.0;
-    CGContextSaveGState(c);
-    CGContextTranslateCTM(c,578.0,logoCY); CGContextScaleCTM(c,f,f); CGContextTranslateCTM(c,-630.0,-605.0);
-    CGFloat fade=self.repeats?1.0-zenEase(7.1,7.5,t):1.0;
-
-    if(t>1.8&&fade>0.0){
-        CGFloat u=zenEase(1.8,3.0,t),wobble=sinf((CGFloat)M_PI*zenEase(3.0,3.4,t))*0.18;
-        CGContextSaveGState(c);
-        CGContextTranslateCTM(c,840.0+(1.0-u)*650.0/f,600.0);
-        CGContextRotateCTM(c,(1.0-u)*2.0*(CGFloat)M_PI+wobble); CGContextScaleCTM(c,fade,fade); CGContextTranslateCTM(c,-840.0,-600.0);
-        const CGFloat p[10][2]={{737,353},{874,492},{1047,409},{968,575},{1089,720},{900,695},{806,857},{775,690},{588,630},{750,560}};
-        CGContextMoveToPoint(c,p[0][0],p[0][1]); for(NSInteger j=1;j<10;j++)CGContextAddLineToPoint(c,p[j][0],p[j][1]);
-        CGContextClosePath(c); CGContextSetFillColorWithColor(c,logoRed.CGColor); CGContextFillPath(c);
-        CGContextRestoreGState(c);
-    }
-
-    CGFloat open=zenEase(0.5,1.5,t);
-    if(self.repeats)open*=1.0-zenEase(7.3,7.75,t);
-    const CGFloat blinks[2]={4.1,6.1};
-    for(NSInteger i=0;i<2;i++){CGFloat b=blinks[i];open*=1.0-zenEase(b-0.3,b,t)*(1.0-zenEase(b,b+0.3,t));}
-    CGFloat left=zenEase(4.6,4.9,t)-zenEase(5.2,5.5,t),right=zenEase(5.2,5.5,t)-zenEase(5.7,5.95,t);
-    CGFloat look=-55.0*left+55.0*right,h=MAX(0.035,open);
-    const CGFloat eyes[2][2]={{378.5,530},{833,526}};
-    for(NSInteger i=0;i<2;i++){
-        CGFloat cx=eyes[i][0],y=eyes[i][1];
-        CGContextSetFillColorWithColor(c,UIColor.blackColor.CGColor); zenHalfOval(c,cx,y,208.5,206.0*h); CGContextFillPath(c);
-        CGFloat innerY=y+14.0*MIN(1.0,h*3.0),innerR=206.0*h-32.0;
-        if(innerR>=3.0){
-            CGContextSetFillColorWithColor(c,UIColor.whiteColor.CGColor); zenHalfOval(c,cx,innerY,190.0,innerR); CGContextFillPath(c);
-            CGContextSaveGState(c); zenHalfOval(c,cx,innerY,190.0,innerR); CGContextClip(c);
-            CGContextSetFillColorWithColor(c,UIColor.blackColor.CGColor); zenHalfOval(c,cx+look,y,119.0,118.0*h); CGContextFillPath(c);
-            CGContextRestoreGState(c);
-        }
-    }
     CGContextRestoreGState(c); CGContextRestoreGState(c);
 }
 @end
@@ -2875,7 +2841,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     sec2Lbl.translatesAutoresizingMaskIntoConstraints = NO;
     sec2Lbl.text = @"LICENSE";
     sec2Lbl.font = [UIFont monospacedSystemFontOfSize:10.5 weight:UIFontWeightBold];
-    sec2Lbl.textColor = [UIColor colorWithWhite:0.5 alpha:1.0];
+    sec2Lbl.textColor = [UIColor colorWithWhite:0.04 alpha:1.0];
     [content addSubview:sec2Lbl];
     
     UIView *card2 = ZENGlassView(18);
@@ -2899,7 +2865,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     sec3Lbl.translatesAutoresizingMaskIntoConstraints = NO;
     sec3Lbl.text = @"APP";
     sec3Lbl.font = [UIFont monospacedSystemFontOfSize:10.5 weight:UIFontWeightBold];
-    sec3Lbl.textColor = [UIColor colorWithWhite:0.5 alpha:1.0];
+    sec3Lbl.textColor = [UIColor colorWithWhite:0.04 alpha:1.0];
     [content addSubview:sec3Lbl];
     
     UIView *card3 = ZENGlassView(18);
@@ -3013,7 +2979,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     valLbl.translatesAutoresizingMaskIntoConstraints = NO;
     valLbl.text = rightValue;
     valLbl.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
-    valLbl.textColor = [UIColor colorWithWhite:0.65 alpha:1.0];
+    valLbl.textColor = [UIColor colorWithWhite:0.04 alpha:1.0];
     valLbl.textAlignment = NSTextAlignmentRight;
     [row addSubview:valLbl];
     
@@ -3098,6 +3064,13 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     return row;
 }
 
+-(void)copyLicenseKeyTap:(UITapGestureRecognizer*)gesture {
+    NSString *key = [[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey] ?: @"";
+    if (!key.length) return;
+    [UIPasteboard generalPasteboard].string = key;
+    UIImpactFeedbackGenerator *impact = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [impact impactOccurred];
+}
 -(void)signOutTap {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"SIGN OUT?"
                                                                    message:@"This will sign out and remove the saved key from this device."
@@ -3828,7 +3801,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     UITextView *tv = [UITextView new]; tv.translatesAutoresizingMaskIntoConstraints = NO;
     tv.backgroundColor = [UIColor colorWithWhite:0.97 alpha:1.0];
     tv.layer.cornerRadius = 14; tv.layer.borderWidth = 0.8; tv.layer.borderColor = [ZENRed colorWithAlphaComponent:0.4].CGColor;
-    tv.textColor = [UIColor colorWithWhite:0.92 alpha:1.0];
+    tv.textColor = [UIColor colorWithWhite:0.04 alpha:1.0];
     tv.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightMedium];
     tv.text = body; tv.editable = NO; tv.textContainerInset = UIEdgeInsetsMake(12, 12, 12, 12);
     [card addSubview:tv];
@@ -4278,6 +4251,9 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     UIView *r2 = [self createAccountRowWithIcon:@"iphone" title:@"Device & OS" rightValue:devStr];
     UIView *r3 = [self createAccountRowWithIcon:@"cpu" title:@"HWID" rightValue:hwidShort];
     UIView *r4 = [self createAccountRowWithIcon:@"key.fill" title:@"License Key" rightValue:savedKey];
+    r4.userInteractionEnabled = YES;
+    UITapGestureRecognizer *licenseKeyTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(copyLicenseKeyTap:)];
+    [r4 addGestureRecognizer:licenseKeyTap];
     UIView *r5 = [self createAccountRowWithIcon:@"crown.fill" title:@"License Type" rightValue:tierDisp];
     for (UIView *rv in @[r1, r2, r3, r4, r5]) [infoCard addSubview:rv];
 
