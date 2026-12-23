@@ -1006,10 +1006,13 @@ static void ZENSyncRemoteMedia(ZENConfig *c) {
     _card.layer.shadowOffset = CGSizeMake(0, 4);
     
     _name.textColor=s.locked?[UIColor colorWithWhite:.55 alpha:1]:[UIColor colorWithWhite:.04 alpha:1];
-    self.injectBtn.enabled=!s.locked;self.injectBtn.alpha=s.locked?.38:1.0;[self.injectBtn setTitleColor:(s.locked?[UIColor colorWithWhite:.50 alpha:1]:ZENRed) forState:UIControlStateNormal];
+    self.injectBtn.enabled=!s.locked;self.injectBtn.alpha=s.locked?.38:1.0;[self.injectBtn setTitleColor:(s.locked?[UIColor colorWithWhite:.50 alpha:1]:ZENRed) forState:UIControlStateNormal]; self.injectBtn.backgroundColor=s.locked?[UIColor colorWithWhite:.94 alpha:1]:[ZENRed colorWithAlphaComponent:.08]; self.injectBtn.layer.borderColor=[ZENRed colorWithAlphaComponent:.65].CGColor;
 }
 -(void)setStatus:(NSString*)st color:(UIColor*)c{
     self.statusLbl.text=st;self.statusLbl.textColor=c?:ZENGray;
+    BOOL injected=[st.uppercaseString containsString:@"INJECTED"];
+    if(injected){ self.injectBtn.backgroundColor=[ZENGreen colorWithAlphaComponent:.12]; self.injectBtn.layer.borderColor=[ZENGreen colorWithAlphaComponent:.80].CGColor; [self.injectBtn setTitleColor:ZENGreen forState:UIControlStateNormal]; self.injectBtn.layer.shadowColor=ZENGreen.CGColor; self.injectBtn.layer.shadowRadius=7; self.injectBtn.layer.shadowOpacity=.22; [self.injectBtn setTitle:@"INJECTED" forState:UIControlStateNormal]; }
+    else if(!self.sw.isOn){ self.injectBtn.backgroundColor=[ZENRed colorWithAlphaComponent:.08]; self.injectBtn.layer.borderColor=[ZENRed colorWithAlphaComponent:.65].CGColor; [self.injectBtn setTitleColor:ZENRed forState:UIControlStateNormal]; [self.injectBtn setTitle:@"INJECT" forState:UIControlStateNormal]; self.injectBtn.layer.shadowOpacity=0; }
     if (self.sw.isOn) {
         _accentStrip.backgroundColor = ZENGreen;
         _accentStrip.layer.shadowColor = ZENGreen.CGColor;
@@ -3925,14 +3928,14 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     _tabBar = tabBar;
     
     UIView*tabIndicator=[[UIView alloc]initWithFrame:CGRectMake(6, 6, 60, 42)];
-    tabIndicator.backgroundColor=[ZENRed colorWithAlphaComponent:.12];
+    tabIndicator.backgroundColor=ZENRed;
     tabIndicator.tag=999;
     tabIndicator.layer.cornerRadius=19;
     tabIndicator.layer.borderWidth=1.0;
     tabIndicator.layer.borderColor=[ZENRed colorWithAlphaComponent:0.90].CGColor;
     tabIndicator.layer.shadowColor=ZENRed.CGColor;
     tabIndicator.layer.shadowRadius=5;
-    tabIndicator.layer.shadowOpacity=0.14;
+    tabIndicator.layer.shadowOpacity=0.10;
     tabIndicator.layer.shadowOffset=CGSizeZero;
     [tabBar addSubview:tabIndicator];
     _tabIndicator = tabIndicator;
@@ -3945,8 +3948,8 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         tb.titleLabel.font=[UIFont systemFontOfSize:(i==0?10.0:9.0) weight:(i==0?UIFontWeightBlack:UIFontWeightSemibold)];
         tb.titleLabel.adjustsFontSizeToFitWidth=YES;
         tb.titleLabel.minimumScaleFactor=0.70;
-        tb.tintColor=(i==0?ZENRed:[UIColor colorWithWhite:.14 alpha:1]);
-        [tb setTitleColor:(i==0?ZENRed:[UIColor colorWithWhite:.14 alpha:1]) forState:0];
+        tb.tintColor=[UIColor colorWithWhite:.14 alpha:1];
+        [tb setTitleColor:[UIColor colorWithWhite:.14 alpha:1] forState:0];
         tb.tag=i;[tb addTarget:self action:@selector(tabTap:) forControlEvents:UIControlEventTouchUpInside];
         [btns addObject:tb];
     }
@@ -4049,7 +4052,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 
     CAShapeLayer *dial = [CAShapeLayer layer];
     dial.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(4, 4, 88, 88)].CGPath;
-    dial.fillColor = UIColor.clearColor.CGColor; dial.strokeColor = ZENRed.CGColor; dial.lineWidth = 2.0;
+    dial.fillColor = UIColor.clearColor.CGColor; dial.strokeColor = ZENGreen.CGColor; dial.lineWidth = 2.0;
     [clockBox.layer addSublayer:dial];
 
     _hrHand = [CALayer layer]; _hrHand.backgroundColor = UIColor.whiteColor.CGColor;
@@ -4118,15 +4121,15 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 
     UIButton *clearNormalBtn=[UIButton buttonWithType:UIButtonTypeSystem];
     clearNormalBtn.translatesAutoresizingMaskIntoConstraints=NO; clearNormalBtn.backgroundColor=UIColor.whiteColor;
-    clearNormalBtn.layer.cornerRadius=14; clearNormalBtn.layer.borderWidth=1; clearNormalBtn.layer.borderColor=[ZENRed colorWithAlphaComponent:.55].CGColor;
-    [clearNormalBtn setTitle:@"CLEAR FF NORMAL CACHE" forState:0]; [clearNormalBtn setTitleColor:[UIColor colorWithWhite:.04 alpha:1] forState:0];
+    clearNormalBtn.layer.cornerRadius=14; clearNormalBtn.layer.borderWidth=1; clearNormalBtn.layer.borderColor=[ZENGreen colorWithAlphaComponent:.72].CGColor; clearNormalBtn.layer.shadowColor=ZENGreen.CGColor; clearNormalBtn.layer.shadowRadius=7; clearNormalBtn.layer.shadowOpacity=.18;
+    [clearNormalBtn setTitle:@"CLEAR FF NORMAL CACHE" forState:0]; [clearNormalBtn setTitleColor:ZENGreen forState:0];
     clearNormalBtn.titleLabel.font=[UIFont systemFontOfSize:12.5 weight:UIFontWeightBlack]; clearNormalBtn.tag=100;
     [clearNormalBtn addTarget:self action:@selector(cleanGameCacheTap:) forControlEvents:UIControlEventTouchUpInside]; [cacheCard addSubview:clearNormalBtn];
 
     UIButton *clearMaxBtn=[UIButton buttonWithType:UIButtonTypeSystem];
     clearMaxBtn.translatesAutoresizingMaskIntoConstraints=NO; clearMaxBtn.backgroundColor=UIColor.whiteColor;
-    clearMaxBtn.layer.cornerRadius=14; clearMaxBtn.layer.borderWidth=1; clearMaxBtn.layer.borderColor=[ZENRed colorWithAlphaComponent:.55].CGColor;
-    [clearMaxBtn setTitle:@"CLEAR FF MAX CACHE" forState:0]; [clearMaxBtn setTitleColor:[UIColor colorWithWhite:.04 alpha:1] forState:0];
+    clearMaxBtn.layer.cornerRadius=14; clearMaxBtn.layer.borderWidth=1; clearMaxBtn.layer.borderColor=[ZENGreen colorWithAlphaComponent:.72].CGColor; clearMaxBtn.layer.shadowColor=ZENGreen.CGColor; clearMaxBtn.layer.shadowRadius=7; clearMaxBtn.layer.shadowOpacity=.18;
+    [clearMaxBtn setTitle:@"CLEAR FF MAX CACHE" forState:0]; [clearMaxBtn setTitleColor:ZENGreen forState:0];
     clearMaxBtn.titleLabel.font=[UIFont systemFontOfSize:12.5 weight:UIFontWeightBlack]; clearMaxBtn.tag=101;
     [clearMaxBtn addTarget:self action:@selector(cleanGameCacheTap:) forControlEvents:UIControlEventTouchUpInside]; [cacheCard addSubview:clearMaxBtn];
 
