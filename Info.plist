@@ -42,7 +42,7 @@
         </dict>
     </dict>
     <key>CFBundleExecutable</key>
-    <string>ZEXInjector</string>
+    <string>ZENInjector</string>
     <key>CFBundleVersion</key>
     <string>2.0</string>
     <key>CFBundleShortVersionString</key>

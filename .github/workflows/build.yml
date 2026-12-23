@@ -69,12 +69,12 @@ jobs:
             -framework Security -framework QuartzCore -framework AVFoundation -framework CFNetwork -framework UserNotifications \
             -framework AudioToolbox -framework ImageIO -framework CoreGraphics -framework UniformTypeIdentifiers -framework BackgroundTasks \
             -lz -lcompression -lsqlite3 \
-            -o ZEXInjector "${OBJS[@]}"
-          mkdir -p Payload/ZEXInjector.app
-          cp ZEXInjector Payload/ZEXInjector.app/
-          cp Info.plist Payload/ZEXInjector.app/
-          [ -d Resources ] && cp -R Resources/. Payload/ZEXInjector.app/ 2>/dev/null || true
-          ldid -Sentitlements.plist Payload/ZEXInjector.app/ZEXInjector || true
+            -o ZENInjector "${OBJS[@]}"
+          mkdir -p Payload/ZENInjector.app
+          cp ZENInjector Payload/ZENInjector.app/
+          cp Info.plist Payload/ZENInjector.app/
+          [ -d Resources ] && cp -R Resources/. Payload/ZENInjector.app/ 2>/dev/null || true
+          ldid -Sentitlements.plist Payload/ZENInjector.app/ZENInjector || true
           zip -qry JESTER_WQ.ipa Payload
           ls -lh JESTER_WQ.ipa
 

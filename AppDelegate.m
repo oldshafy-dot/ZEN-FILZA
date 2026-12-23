@@ -1,11 +1,11 @@
 #import "AppDelegate.h"
 #import "WQJesterBridge.h"
-#import "ZEXFileService.h"
-#import "ZEXInjectorVC.h"
-#import "ZXSecurity.h"
+#import "ZENFileService.h"
+#import "ZENInjectorVC.h"
+#import "ZENSecurity.h"
 #import <BackgroundTasks/BackgroundTasks.h>
 
-#define kServerBase ZXServerBaseURL()
+#define kServerBase ZENServerBaseURL()
 
 static NSString *const kJesterBgTaskId = @"com.jester.external.refresh";
 
@@ -33,11 +33,11 @@ static NSString *const kJesterBgTaskId = @"com.jester.external.refresh";
         if (![json isKindOfClass:NSDictionary.class]) { if (completion) completion(NO); return; }
         NSArray *items = json[@"notifications"];
         if (![items isKindOfClass:NSArray.class] || items.count == 0) { if (completion) completion(NO); return; }
-        NSString *lastId = [[NSUserDefaults standardUserDefaults] stringForKey:@"ZXLastNotifId"] ?: @"";
+        NSString *lastId = [[NSUserDefaults standardUserDefaults] stringForKey:@"ZENLastNotifId"] ?: @"";
         NSDictionary *latest = items.firstObject;
         NSString *nid = [NSString stringWithFormat:@"%@", latest[@"id"] ?: @""];
         if (nid.length > 0 && ![nid isEqualToString:lastId]) {
-            [[NSUserDefaults standardUserDefaults] setObject:nid forKey:@"ZXLastNotifId"];
+            [[NSUserDefaults standardUserDefaults] setObject:nid forKey:@"ZENLastNotifId"];
             if (completion) completion(YES);
             return;
         }
@@ -66,7 +66,7 @@ static NSString *const kJesterBgTaskId = @"com.jester.external.refresh";
     UIColor *bg = [UIColor colorWithRed:.04 green:.01 blue:.02 alpha:1];
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.window.backgroundColor = bg;
-    ZEXInjectorVC *vc = [[ZEXInjectorVC alloc] init];
+    ZENInjectorVC *vc = [[ZENInjectorVC alloc] init];
     self.window.rootViewController = vc;
     [self.window makeKeyAndVisible];
     self.window.backgroundColor = bg;
