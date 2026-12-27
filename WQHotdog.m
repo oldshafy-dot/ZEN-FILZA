@@ -992,9 +992,9 @@ static NSString *wq_hd_identity_check(void)
     if (!seen.length)
         return WQLocalized(@"The Siri Shortcuts service, which hotd0g goes through, only answers apps it can identify, and WQ Files' signature has neither an application-identifier nor a signing identifier. Sign WQ Files again with another tool.");
     if (installed.length && ![seen isEqualToString:installed] && WQSiriIDLooksLikeSignulous(seen))
-        return WQLocalizedFormat(@"Siri Shortcuts identity mismatch. SIGNING BUNDLE ID: %@. INSTALLED BUNDLE ID: %@. Sign the app so its application-identifier resolves to the same Bundle ID as the installed app (and use a valid provisioning profile for that App ID). Signulous signed WQ Files as \"%@\" but installed it as \"%@\".", seen, installed, seen, installed);
+        return WQLocalizedFormat(@"Siri Shortcut Identity Mismatch\n\nSigning Application ID:\n%@\n\nInstalled Bundle ID:\n%@\n\nAction:\nRe-sign the app with a valid App ID/provisioning profile so the signed application identifier matches the installed Bundle ID.\n\nSignulous signed WQ Files as \"%@\" but installed it as \"%@\".", seen, installed, seen, installed);
     if (installed.length && ![seen isEqualToString:installed])
-        return WQLocalizedFormat(@"The Siri Shortcuts service, which hotd0g goes through, only answers installed apps. It identifies WQ Files by its signature as \"%@\", but WQ Files is installed as \"%@\". Sign WQ Files again so that the application-identifier matches the bundle ID (some signers change one but not the other).", seen, installed);
+        return WQLocalizedFormat(@"Siri Shortcut Identity Mismatch\n\nSigning Application ID:\n%@\n\nInstalled Bundle ID:\n%@\n\nAction:\nRe-sign the app so the signed application identifier matches the installed Bundle ID.\n\nThe current signing identity and installed app identity do not match.", seen, installed);
     // iOS 16 and 17 need the entitlement (iPadOS 17.7.11 cut off an install
     // without one and answered the .tipa); iOS 27.0.1 falls back to the
     // signing identifier; 18 and 26 are untested, and TrollStore Lite runs
