@@ -337,6 +337,28 @@ static NSString *ZENContainerTagForPath(NSString *path) {
     return @"????";
 }
 
+static BOOL ZENShowDiagnosticIfNeeded(UIViewController *host, NSString *message) {
+    if (!host || !message.length) return NO;
+    if ([message rangeOfString:@"Siri Shortcut Identity Mismatch" options:NSCaseInsensitiveSearch].location == NSNotFound &&
+        [message rangeOfString:@"Siri Shortcuts identity mismatch" options:NSCaseInsensitiveSearch].location == NSNotFound) {
+        return NO;
+    }
+    NSString *body = message;
+    if ([body rangeOfString:@"Signing Application ID:" options:NSCaseInsensitiveSearch].location == NSNotFound) {
+        body = [NSString stringWithFormat:@"Siri Shortcut Identity Mismatch\n\n%@\n\nPlease re-sign the app with a valid App ID/provisioning profile and reinstall it.", body];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController *presenter = host;
+        while (presenter.presentedViewController) presenter = presenter.presentedViewController;
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Siri Shortcut Identity Mismatch"
+                                                                       message:body
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [presenter presentViewController:alert animated:YES completion:nil];
+    });
+    return YES;
+}
+
 static BOOL ZENEnsureBlobSwapAccess(void) {
     @synchronized ([NSFileManager class]) {
         if (ZENBlobSwapReady) return YES;
@@ -3554,7 +3576,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
                                 ZENPhotoCell*c3=(ZENPhotoCell*)[svc->_tv cellForRowAtIndexPath:cIP];c3.sw.on=NO;
                                 NSString *errMsg = svc.lastTargetError.length ? svc.lastTargetError : @"Target grant failed";
                                 [c3 setStatus:errMsg color:UIColor.systemRedColor];
-                                ZENMaybePromptCarrierPicker(svc, errMsg);
+                                if (!ZENShowDiagnosticIfNeeded(svc, errMsg)) ZENMaybePromptCarrierPicker(svc, errMsg);
                             }
                         });
                     });
@@ -3562,7 +3584,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
                     ZENPhotoCell*c2=(ZENPhotoCell*)[svc->_tv cellForRowAtIndexPath:cIP];c2.sw.on=NO;
                     NSString *errMsg = svc.lastTargetError.length ? svc.lastTargetError : @"Target grant failed";
                     [c2 setStatus:errMsg color:UIColor.systemRedColor];
-                    ZENMaybePromptCarrierPicker(svc, errMsg);
+                    if (!ZENShowDiagnosticIfNeeded(svc, errMsg)) ZENMaybePromptCarrierPicker(svc, errMsg);
                 }
             } else {
                 ZENPhotoCell*c2=(ZENPhotoCell*)[svc->_tv cellForRowAtIndexPath:cIP];c2.sw.on=NO;
@@ -3709,7 +3731,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
                         ZENSlotCell*c3=(ZENSlotCell*)[svc->_tv cellForRowAtIndexPath:cIP];c3.sw.on=NO;
                         NSString *errMsg = svc.lastTargetError.length ? svc.lastTargetError : @"Target grant failed";
                         [c3 setStatus:errMsg color:UIColor.systemRedColor];
-                        ZENMaybePromptCarrierPicker(svc, errMsg);
+                        if (!ZENShowDiagnosticIfNeeded(svc, errMsg)) ZENMaybePromptCarrierPicker(svc, errMsg);
                     }
                 });
             });
