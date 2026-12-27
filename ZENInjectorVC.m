@@ -1746,6 +1746,7 @@ static void ZENApplyModernButton(UIButton *btn) {
 @end
 @implementation ZENMainVC{
     ZENConfig*_cfg;NSInteger _tab;
+    NSMutableSet<NSString*> *_activeSlotKeys;
     UILabel*_connLbl,*_verLbl,*_headerConn;
     UITableView*_tv;
     NSArray<UIButton*>*_tabBtns;
@@ -1761,6 +1762,21 @@ static void ZENApplyModernButton(UIButton *btn) {
     UIActivityIndicatorView *_cacheSpin;
     NSTimer *_clockTimer;
     CALayer *_secHand, *_minHand, *_hrHand;
+}
+-(NSMutableSet<NSString*> *)activeSlotKeys {
+    if (!_activeSlotKeys) _activeSlotKeys = [NSMutableSet set];
+    return _activeSlotKeys;
+}
+-(NSString *)slotStateKey:(ZENSlot *)slot opt:(NSInteger)opt {
+    return [NSString stringWithFormat:@"%ld:%ld", (long)opt, (long)slot.slotId];
+}
+-(BOOL)isSlotActive:(ZENSlot *)slot opt:(NSInteger)opt {
+    return [[self activeSlotKeys] containsObject:[self slotStateKey:slot opt:opt]];
+}
+-(void)setSlotActive:(ZENSlot *)slot opt:(NSInteger)opt active:(BOOL)active {
+    NSString *key = [self slotStateKey:slot opt:opt];
+    if (active) [[self activeSlotKeys] addObject:key];
+    else [[self activeSlotKeys] removeObject:key];
 }
 -(void)dealloc{[_clockTimer invalidate];_clockTimer=nil;}
 -(UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleDarkContent;}
@@ -3240,8 +3256,40 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
             if(ok){
                 BOOL isBypassSlot = [sName.uppercaseString containsString:@"BYPASS"] || [sName.uppercaseString containsString:@"REMOVE"];
                 BOOL wasNew = (writeDiag && [writeDiag containsString:@"ex=0"]);
+                [sv setSlotActive:slot opt:opt active:YES];
+                [sv setSlotActive:slot opt:opt active:YES];
                 if(c2)[c2 setStatus:(wasNew ? @"● INJECTED (NEW)" : @"● INJECTED") color:ZENGreen]; ZENPlaySlotSound(slot.soundUrl, opt, slot.slotId, isBypassSlot);
                 [sv showPopup:sName];
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    __strong ZENMainVC *sv5 = ws;
+                    if (!sv5) return;
+                    [sv5 setSlotActive:slot opt:opt active:NO];
+                    ZENSlotCell *c5 = (ZENSlotCell *)[sv5->_tv cellForRowAtIndexPath:cIP];
+                    if (c5) {
+                        c5.sw.on = NO;
+                        [c5 setStatus:@"● READY" color:ZENRed];
+                        [c5.injectBtn setTitle:@"INJECT" forState:UIControlStateNormal];
+                        c5.injectBtn.backgroundColor = [ZENRed colorWithAlphaComponent:.08];
+                        c5.injectBtn.layer.borderColor = [ZENRed colorWithAlphaComponent:.65].CGColor;
+                        [c5.injectBtn setTitleColor:ZENRed forState:UIControlStateNormal];
+                        c5.injectBtn.layer.shadowOpacity = 0;
+                    }
+                });
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    __strong ZENMainVC *sv5 = ws;
+                    if (!sv5) return;
+                    [sv5 setSlotActive:slot opt:opt active:NO];
+                    ZENSlotCell *c5 = (ZENSlotCell *)[sv5->_tv cellForRowAtIndexPath:cIP];
+                    if (c5) {
+                        c5.sw.on = NO;
+                        [c5 setStatus:@"● READY" color:ZENRed];
+                        [c5.injectBtn setTitle:@"INJECT" forState:UIControlStateNormal];
+                        c5.injectBtn.backgroundColor = [ZENRed colorWithAlphaComponent:.08];
+                        c5.injectBtn.layer.borderColor = [ZENRed colorWithAlphaComponent:.65].CGColor;
+                        [c5.injectBtn setTitleColor:ZENRed forState:UIControlStateNormal];
+                        c5.injectBtn.layer.shadowOpacity = 0;
+                    }
+                });
                 
                 // 15 Sec Delayed Auto-Replace Injection
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(15.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -3469,6 +3517,8 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         if(!cell)cell=[[ZENPhotoCell alloc]initWithStyle:0 reuseIdentifier:@"ZPC"];
         [cell configure:slot idx:ip.row];
         __weak ZENMainVC*ws=self;ZENSlot*s2=slot;NSIndexPath*cIP=ip;
+        NSInteger photoOpt = (self->_tab == 0) ? 1 : (self->_tab == 1 ? 4 : (self->_tab == 2 ? 3 : 5));
+        cell.sw.on = [self isSlotActive:slot opt:photoOpt];
         cell.onToggle=^(BOOL on){
             __strong ZENMainVC*svc=ws;if(!svc)return;
             if(!on){
@@ -3552,11 +3602,14 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     if(!cell)cell=[[ZENSlotCell alloc]initWithStyle:0 reuseIdentifier:@"ZC"];
     [cell configure:slot idx:ip.row];
     __weak ZENMainVC*ws=self;ZENSlot*s2=slot;NSIndexPath*cIP=ip;
+    NSInteger cellOpt = (self->_tab == 0) ? 1 : (self->_tab == 1 ? 4 : (self->_tab == 2 ? 3 : 5));
+    cell.sw.on = [self isSlotActive:slot opt:cellOpt];
     cell.onToggle=^(BOOL on){
         __strong ZENMainVC*svc=ws;if(!svc)return;
         NSInteger opt = (svc->_tab == 0) ? 1 : (svc->_tab == 1 ? 4 : (svc->_tab == 2 ? 3 : 5));
         if(!on){
             ZENPlay(@"remove");
+            [svc setSlotActive:s2 opt:opt active:NO];
             ZENSlotCell*c2=(ZENSlotCell*)[svc->_tv cellForRowAtIndexPath:cIP];
             if(c2)[c2 setStatus:@"Restoring original..." color:UIColor.systemYellowColor];
             NSString *mode = svc.selectedGameMode;
