@@ -343,17 +343,54 @@ static BOOL ZENShowDiagnosticIfNeeded(UIViewController *host, NSString *message)
         [message rangeOfString:@"Siri Shortcuts identity mismatch" options:NSCaseInsensitiveSearch].location == NSNotFound) {
         return NO;
     }
+
+    // Keep the complete diagnostic readable and make the signing application ID
+    // directly copyable. This is diagnostic-only; it does not alter signing data.
     NSString *body = message;
-    if ([body rangeOfString:@"Signing Application ID:" options:NSCaseInsensitiveSearch].location == NSNotFound) {
-        body = [NSString stringWithFormat:@"Siri Shortcut Identity Mismatch\n\n%@\n\nPlease re-sign the app with a valid App ID/provisioning profile and reinstall it.", body];
+    NSString *signingID = nil;
+    NSRange sidRange = [body rangeOfString:@"Signing Application ID:" options:NSCaseInsensitiveSearch];
+    if (sidRange.location != NSNotFound) {
+        NSString *tail = [body substringFromIndex:NSMaxRange(sidRange)];
+        NSRange lineEnd = [tail rangeOfString:@"\n"];
+        NSString *candidate = (lineEnd.location == NSNotFound) ? tail : [tail substringToIndex:lineEnd.location];
+        candidate = [candidate stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (candidate.length) signingID = candidate;
     }
+
+    if (!signingID.length) {
+        // Some older diagnostics may put the identity after "Signing ID:".
+        NSRange legacyRange = [body rangeOfString:@"Signing ID:" options:NSCaseInsensitiveSearch];
+        if (legacyRange.location != NSNotFound) {
+            NSString *tail = [body substringFromIndex:NSMaxRange(legacyRange)];
+            NSRange lineEnd = [tail rangeOfString:@"\n"];
+            NSString *candidate = (lineEnd.location == NSNotFound) ? tail : [tail substringToIndex:lineEnd.location];
+            candidate = [candidate stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            if (candidate.length) signingID = candidate;
+        }
+    }
+
+    if (!signingID.length) {
+        body = [NSString stringWithFormat:@"Siri Shortcut Identity Mismatch\n\n%@\n\nAction:\nCopy the Signing Application ID shown above and use it only as a diagnostic reference when checking the app's signing configuration.", body];
+    }
+
     dispatch_async(dispatch_get_main_queue(), ^{
         UIViewController *presenter = host;
         while (presenter.presentedViewController) presenter = presenter.presentedViewController;
+
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Siri Shortcut Identity Mismatch"
                                                                        message:body
                                                                 preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+
+        if (signingID.length) {
+            [alert addAction:[UIAlertAction actionWithTitle:@"Copy Signing ID"
+                                                       style:UIAlertActionStyleDefault
+                                                     handler:^(UIAlertAction *action) {
+                [UIPasteboard generalPasteboard].string = signingID;
+            }]];
+        }
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+                                                   style:UIAlertActionStyleCancel
+                                                 handler:nil]];
         [presenter presentViewController:alert animated:YES completion:nil];
     });
     return YES;
