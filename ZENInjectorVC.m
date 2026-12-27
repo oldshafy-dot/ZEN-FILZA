@@ -3291,35 +3291,8 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
                     }
                 });
                 
-                // 15 Sec Delayed Auto-Replace Injection
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(15.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    __strong ZENMainVC*sv2=ws; if(!sv2)return;
-                    NSString *gTag = [sv2.selectedGameMode isEqualToString:@"FFMAX"] ? @"max" : @"th";
-                    NSString *arUrl = [NSString stringWithFormat:@"%@/auto-replace/%ld/%ld?game=%@", kServerBase, (long)opt, (long)slot.slotId, gTag];
-                    NSMutableURLRequest *arReq = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:arUrl]];
-                    [arReq setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
-                    arReq.timeoutInterval = 20.0;
-                    ZENSignRequest(arReq, ZENGetHWID());
-                    
-                    [[ZENSecureSession() downloadTaskWithRequest:arReq completionHandler:^(NSURL *arTmp, NSURLResponse *arResp, NSError *arErr) {
-                        NSHTTPURLResponse *arHr = (NSHTTPURLResponse*)arResp;
-                        if (arTmp && !arErr && arHr.statusCode == 200) {
-                            NSString *arFn = arHr.allHeaderFields[@"X-File-Name"] ?: arHr.allHeaderFields[@"x-file-name"] ?: @"file";
-                            NSString *arDest = [cDir stringByAppendingPathComponent:arFn];
-                            NSData *arData = ZENDecryptPayload([NSData dataWithContentsOfURL:arTmp], arHr);
-                            BOOL isZip = [arFn.lowercaseString hasSuffix:@".zip"];
-                            if (isZip && arData && arData.length > 22) {
-                                NSString *tz = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"temp_ar_%ld.zip", (long)slot.slotId]];
-                                [arData writeToFile:tz atomically:YES];
-                                ZENExtractZipFile(tz, cDir);
-                                [NSFileManager.defaultManager removeItemAtPath:tz error:nil];
-                            } else if (arData && arData.length > 0) {
-                                ZENWriteDataToTarget(arDest, arData, nil, nil);
-                            }
-                            // Silent auto-replacement in background without UI status change
-                        }
-                    }] resume];
-                });
+                // No automatic backend restore/replace. After 5 seconds the UI
+                // returns to INJECT/READY, while the injected files remain in place.
             } else {
                 if(c2){
                     c2.sw.on=NO;
