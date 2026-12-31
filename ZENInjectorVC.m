@@ -1754,6 +1754,7 @@ static void ZENApplyModernButton(UIButton *btn) {
     NSMutableURLRequest *vReq = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
     [vReq setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
     [vReq setValue:ZENBinaryIntegrityHash() forHTTPHeaderField:@"X-Bin-Hash"];
+    [vReq setValue:ZEN_APP_ID forHTTPHeaderField:@"X-App-Id"];
     [vReq setValue:@"ZENInjectorApp/3.0" forHTTPHeaderField:@"User-Agent"];
     [[ZENSecureSession()dataTaskWithRequest:vReq completionHandler:^(NSData*d,NSURLResponse*r,NSError*e){
         dispatch_async(dispatch_get_main_queue(),^{
@@ -5817,6 +5818,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
     req.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
     [req setValue:ZENBinaryIntegrityHash() forHTTPHeaderField:@"X-Bin-Hash"];
+    [req setValue:ZEN_APP_ID forHTTPHeaderField:@"X-App-Id"];
     [req setValue:@"ZENInjectorApp/3.0" forHTTPHeaderField:@"User-Agent"];
 
     [[ZENSecureSession() dataTaskWithRequest:req completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
