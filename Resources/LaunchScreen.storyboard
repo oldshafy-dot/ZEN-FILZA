@@ -18,7 +18,7 @@
                     <view key="view" contentMode="scaleToFill" id="Ze5-6b-2t3">
                         <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
-                        <color key="backgroundColor" red="0.039" green="0.047" blue="0.098" alpha="1"
+                        <color key="backgroundColor" red="0.020" green="0.024" blue="0.031" alpha="1"
                             colorSpace="custom" customColorSpace="sRGB"/>
                         <viewLayoutGuide key="safeAreaLayoutGuide" id="Bcu-3y-fUS"/>
                     </view>
