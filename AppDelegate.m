@@ -24,10 +24,13 @@ static NSString *const kJesterBgTaskId = @"com.zen.proxy.refresh";
     NSString *urlStr = [NSString stringWithFormat:@"%@/notifications", kServerBase];
     NSURL *url = [NSURL URLWithString:urlStr];
     if (!url) { if (completion) completion(NO); return; }
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    [request setValue:ZEN_APP_ID forHTTPHeaderField:@"X-App-Id"];
+
     NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     cfg.timeoutIntervalForRequest = 8;
     NSURLSession *sess = [NSURLSession sessionWithConfiguration:cfg];
-    [[sess dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+    [[sess dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
         if (!data || err) { if (completion) completion(NO); return; }
         id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
         if (![json isKindOfClass:NSDictionary.class]) { if (completion) completion(NO); return; }
