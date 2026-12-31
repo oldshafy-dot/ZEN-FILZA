@@ -2565,8 +2565,15 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
             [ZENConfig fetch:^(ZENConfig *c, NSError *e) {
                 if (c) {
                     s->_cfg = c;
+                    [s applyOptionLocks];
                     ZENSyncRemoteMedia(c);
+                    [s refreshAimNote];
                     [s processNotificationsAndNotice:c];
+                    // The dashboard is online-managed. Reload the list after every
+                    // background config refresh so newly added functions appear
+                    // without requiring an app restart.
+                    [s->_tv reloadData];
+                    [s->_tv layoutIfNeeded];
                 }
             }];
         }
