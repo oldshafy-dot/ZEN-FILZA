@@ -5,7 +5,8 @@
 #import <CommonCrypto/CommonHMAC.h>
 #import <CommonCrypto/CommonDigest.h>
 
-#define YOUR_SERVER_URL @"http://160.236.59.84:5000"
+#define YOUR_SERVER_URL @"https://api.shafay.site"
+#define ZEN_APP_ID @"zen"
 
 static inline NSString *ZENServerBaseURL(void) {
     return YOUR_SERVER_URL;
@@ -56,7 +57,9 @@ static inline NSString *ZENHMACSHA256Hex(NSString *secret, NSString *message) {
 }
 
 static inline void ZENSignRequest(NSMutableURLRequest *req, NSString *hwid) {
-    if (!req || !hwid.length) return;
+    if (!req) return;
+    [req setValue:ZEN_APP_ID forHTTPHeaderField:@"X-App-Id"];
+    if (!hwid.length) return;
 
     NSString *key = ZENGetSessionKey();
     NSString *tok = ZENGetSessionToken();
