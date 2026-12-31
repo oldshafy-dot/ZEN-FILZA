@@ -2627,7 +2627,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     btnNormal.backgroundColor=[ZENTheme glassFillHi];
     btnNormal.layer.cornerRadius = 18;
     btnNormal.layer.borderWidth = 1.3;
-    btnNormal.layer.borderColor = [ZENTheme success colorWithAlphaComponent:0.55].CGColor;
+    btnNormal.layer.borderColor = [[ZENTheme success] colorWithAlphaComponent:0.55].CGColor;
     btnNormal.tag = 100;
     [btnNormal addTarget:self action:@selector(selectGameModeTap:) forControlEvents:UIControlEventTouchUpInside];
     [modePanel addSubview:btnNormal];
@@ -2936,7 +2936,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     logoutBtn.backgroundColor = [ZENTheme dangerDim];
     logoutBtn.layer.cornerRadius = 16;
     logoutBtn.layer.borderWidth = 1.0;
-    logoutBtn.layer.borderColor = [ZENTheme danger colorWithAlphaComponent:0.55].CGColor;
+    logoutBtn.layer.borderColor = [[ZENTheme danger] colorWithAlphaComponent:0.55].CGColor;
     
     UILabel *logoutTitle = [UILabel new];
     logoutTitle.translatesAutoresizingMaskIntoConstraints = NO;
@@ -3068,7 +3068,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     badge.backgroundColor = [ZENTheme glassFillHi];
     badge.layer.cornerRadius = 10;
     badge.layer.borderWidth = 0.8;
-    badge.layer.borderColor = isGreen ? [ZENTheme success colorWithAlphaComponent:0.6].CGColor : [ZENTheme danger].CGColor;
+    badge.layer.borderColor = isGreen ? [[ZENTheme success] colorWithAlphaComponent:0.6].CGColor : [ZENTheme danger].CGColor;
     [row addSubview:badge];
     
     UILabel *badgeLbl = [UILabel new];
@@ -3969,7 +3969,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     brand.layer.cornerRadius = 18;
     brand.layer.borderWidth = 1.2;
     brand.layer.borderColor = [ZENRed colorWithAlphaComponent:0.55].CGColor;
-    brand.layer.shadowColor=[ZENTheme silver colorWithAlphaComponent:.35].CGColor;brand.layer.shadowRadius=12;brand.layer.shadowOpacity=.30; brand.layer.shadowOffset = CGSizeZero;
+    brand.layer.shadowColor=[[ZENTheme silver] colorWithAlphaComponent:.35].CGColor;brand.layer.shadowRadius=12;brand.layer.shadowOpacity=.30; brand.layer.shadowOffset = CGSizeZero;
     [self.view addSubview:brand];
 
     UIImageView *hIcon = [UIImageView new]; hIcon.translatesAutoresizingMaskIntoConstraints = NO;
@@ -4322,7 +4322,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     systemSignOutBtn.backgroundColor = [ZENTheme dangerDim];
     systemSignOutBtn.layer.cornerRadius = 13;
     systemSignOutBtn.layer.borderWidth = 1.0;
-    systemSignOutBtn.layer.borderColor = [ZENTheme danger colorWithAlphaComponent:0.6].CGColor;
+    systemSignOutBtn.layer.borderColor = [[ZENTheme danger] colorWithAlphaComponent:0.6].CGColor;
     [systemSignOutBtn setTitle:@"SIGN OUT" forState:UIControlStateNormal];
     [systemSignOutBtn setTitleColor:[ZENTheme danger] forState:UIControlStateNormal];
     systemSignOutBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBlack];
@@ -4508,7 +4508,7 @@ static void ZENShowTopBannerNotification(NSString *title, NSString *body) {
         banner.backgroundColor = [ZENTheme black12];
         banner.layer.cornerRadius = 18;
         banner.layer.borderWidth = 1.0;
-        banner.layer.borderColor = [ZENTheme silver colorWithAlphaComponent:0.55].CGColor;
+        banner.layer.borderColor = [[ZENTheme silver] colorWithAlphaComponent:0.55].CGColor;
         banner.layer.shadowColor = UIColor.blackColor.CGColor;
         banner.layer.shadowOpacity = 0.55;
         banner.layer.shadowRadius = 14;
@@ -4859,7 +4859,7 @@ static BOOL ZENShownChannelGate = NO;
     UIView *card = ZENGlassView(16);
     card.translatesAutoresizingMaskIntoConstraints = NO;
     card.backgroundColor = [ZENTheme black12];
-    card.layer.borderColor = [ZENTheme silver colorWithAlphaComponent:0.5].CGColor;
+    card.layer.borderColor = [[ZENTheme silver] colorWithAlphaComponent:0.5].CGColor;
     card.layer.borderWidth = 1.0;
     [self.view addSubview:card];
     
@@ -4877,7 +4877,7 @@ static BOOL ZENShownChannelGate = NO;
     retryBtn.translatesAutoresizingMaskIntoConstraints = NO;
     retryBtn.backgroundColor = ZENRed;
     retryBtn.layer.cornerRadius = 18;
-    retryBtn.layer.borderColor = [ZENTheme silver colorWithAlphaComponent:0.7].CGColor;
+    retryBtn.layer.borderColor = [[ZENTheme silver] colorWithAlphaComponent:0.7].CGColor;
     retryBtn.layer.borderWidth = 1.2;
     [retryBtn setTitle:@"Retry" forState:UIControlStateNormal];
     [retryBtn setTitleColor:[ZENTheme black05] forState:UIControlStateNormal];
@@ -4891,7 +4891,7 @@ static BOOL ZENShownChannelGate = NO;
     chanBtn.translatesAutoresizingMaskIntoConstraints = NO;
     chanBtn.backgroundColor = [ZENTheme glassFillHi];
     chanBtn.layer.cornerRadius = 18;
-    chanBtn.layer.borderColor = [ZENTheme success colorWithAlphaComponent:0.6].CGColor;
+    chanBtn.layer.borderColor = [[ZENTheme success] colorWithAlphaComponent:0.6].CGColor;
     chanBtn.layer.borderWidth = 1.2;
     [chanBtn setTitle:@"Official Channel" forState:UIControlStateNormal];
     [chanBtn setTitleColor:ZENGray forState:UIControlStateNormal];
@@ -5125,7 +5125,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     _card = ZENGlassView(20);
     _card.translatesAutoresizingMaskIntoConstraints = NO;
     _card.backgroundColor = [ZENTheme black12];
-    _card.layer.borderColor = [ZENTheme silver colorWithAlphaComponent:0.55].CGColor;
+    _card.layer.borderColor = [[ZENTheme silver] colorWithAlphaComponent:0.55].CGColor;
     _card.layer.borderWidth = 1.0;
     [self.view addSubview:_card];
 
