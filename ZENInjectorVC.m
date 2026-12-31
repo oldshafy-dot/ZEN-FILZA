@@ -3,6 +3,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "ZENFileService.h"
 #import "ZENSecurity.h"
+#import "ZENTheme.h"
 #import <UIKit/UIKit.h>
 #import <Security/Security.h>
 #import <CFNetwork/CFNetwork.h>
@@ -170,13 +171,20 @@ static NSString* ZENGetHWID(void) {
     return cachedHwid;
 }
 
-#define ZENBg      [UIColor whiteColor]
-#define ZENRed     [UIColor colorWithRed:0.84 green:0.03 blue:0.08 alpha:1]
-#define ZENRedDim  [UIColor colorWithRed:0.84 green:0.03 blue:0.08 alpha:0.10]
-#define ZENGlass   [UIColor colorWithWhite:0.98 alpha:1]
-#define ZENBorder  [UIColor colorWithWhite:0.86 alpha:1]
-#define ZENGray    [UIColor colorWithWhite:0.12 alpha:1]
-#define ZENGreen   [UIColor colorWithRed:.18 green:.84 blue:.40 alpha:1]
+// ── ZEN Black / Silver / Glass design tokens (backed by ZENTheme) ──
+// ZENRed is now the SHINY SILVER brand accent. For destructive / locked /
+// error semantics use ZENDanger. ZENGray is now primary light text.
+#define ZENBg      [ZENTheme black05]
+#define ZENRed     [ZENTheme silver]
+#define ZENRedDim  [ZENTheme silverDim]
+#define ZENGlass   [ZENTheme glassFill]
+#define ZENBorder  [ZENTheme hairline]
+#define ZENGray    [ZENTheme silverHi]
+#define ZENGreen   [ZENTheme success]
+#define ZENDanger  [ZENTheme danger]
+#define ZENDangerDim [ZENTheme dangerDim]
+#define ZENSilver2 [ZENTheme silverMid]
+#define ZENSilver3 [ZENTheme silverMute]
 
 static UIImage *ZENLogoImage(void);
 
@@ -286,12 +294,13 @@ static void ZENPlaySlotSound(NSString *soundUrl, NSInteger opt, NSInteger slotId
     ZENPlay(fallbackName);
 }
 static UIView* ZENGlassView(CGFloat r){
-    UIView*v=[UIView new];v.backgroundColor=ZENGlass;v.layer.cornerRadius=r;
-    v.layer.masksToBounds=YES;v.layer.borderWidth=.7;v.layer.borderColor=ZENBorder.CGColor;return v;
+    UIView*v=[UIView new];v.backgroundColor=[UIColor colorWithWhite:1.0 alpha:0.055];v.layer.cornerRadius=r;
+    v.layer.masksToBounds=YES;v.layer.borderWidth=1.0;v.layer.borderColor=[ZENTheme hairline].CGColor;return v;
 }
 static void ZENRedGlow(UIView*v,CGFloat r){
-    v.layer.shadowColor=ZENRed.CGColor;v.layer.shadowOpacity=.12;
-    v.layer.shadowRadius=MIN(r,6.0);v.layer.shadowOffset=CGSizeZero;
+    // Silver soft glow in the new theme (name kept for call-site compatibility).
+    v.layer.shadowColor=[ZENTheme silver].CGColor;v.layer.shadowOpacity=.18;
+    v.layer.shadowRadius=MIN(r,8.0);v.layer.shadowOffset=CGSizeZero;
 }
 static void ZENAddTouchAnimation(UIButton *btn) {
     if (!btn) return;
@@ -1309,18 +1318,26 @@ static UIImage *ZENLoadAnimatedGIF(NSString *name) {
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
-        self.backgroundColor = UIColor.whiteColor;
+        // Pure deep-black base with a static premium silver starfield.
+        self.backgroundColor = [ZENTheme black05];
         self.opaque = YES;
         self.logoY = 0.5;
         self.repeats = YES;
         self.startDate = [NSDate date];
-        self.displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(zenTick:)];
-        [self.displayLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+        ZENStarfieldView *stars = [[ZENStarfieldView alloc] initWithFrame:self.bounds];
+        stars.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        stars.tag = 7711;
+        [self addSubview:stars];
     }
     return self;
 }
-- (void)dealloc { [self.displayLink invalidate]; }
-- (void)zenTick:(CADisplayLink *)link { (void)link; [self setNeedsDisplay]; }
+- (void)dealloc { [_displayLink invalidate]; }
+- (void)zenTick:(CADisplayLink *)link { (void)link; }
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    ZENStarfieldView *stars = (ZENStarfieldView *)[self viewWithTag:7711];
+    if ([stars isKindOfClass:ZENStarfieldView.class]) stars.frame = self.bounds;
+}
 static CGFloat zenEase(CGFloat a, CGFloat b, CGFloat t) {
     CGFloat d=b-a; if(d<=0.0) return t>=b?1.0:0.0;
     CGFloat u=MIN(1.0,MAX(0.0,(t-a)/d)); return u*u*(3.0-2.0*u);
@@ -1333,6 +1350,16 @@ static void zenHalfOval(CGContextRef c,CGFloat cx,CGFloat cy,CGFloat rx,CGFloat 
     CGContextClosePath(c);
 }
 - (void)drawRect:(CGRect)rect {
+    // New theme: the ZENStarfieldView subview renders the background.
+    // Keep this method as a cheap black fill (old crimson renderer retired).
+    CGContextRef bgc = UIGraphicsGetCurrentContext();
+    if (bgc) {
+        CGContextSetFillColorWithColor(bgc, [ZENTheme black05].CGColor);
+        CGContextFillRect(bgc, rect);
+    }
+    return;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunreachable-code"
     (void)rect; CGContextRef c=UIGraphicsGetCurrentContext(); if(!c)return;
     CGSize size=self.bounds.size; CGFloat k=MAX(size.width/1170.0,size.height/2532.0);
     CGContextSaveGState(c);
@@ -1379,13 +1406,14 @@ static UIImage *ZENLogoImage(void) {
     return cached;
 }
 static void ZENAddModernBackground(UIView *view) {
-    if(!view)return; view.backgroundColor=UIColor.whiteColor;
-    NSArray*sizes=@[@280,@220,@170,@130]; NSArray*ly=@[@-50,@210,@500,@720]; NSArray*ry=@[@80,@350,@610,@820];
-    for(NSInteger i=0;i<sizes.count;i++){
-        CGFloat sz=[sizes[i]doubleValue];
-        UIView*l=[UIView new];l.translatesAutoresizingMaskIntoConstraints=NO;l.backgroundColor=UIColor.clearColor;l.layer.cornerRadius=sz/2;l.layer.borderWidth=1.2;l.layer.borderColor=[ZENRed colorWithAlphaComponent:(.055+.018*i)].CGColor;[view insertSubview:l atIndex:0];
-        UIView*r=[UIView new];r.translatesAutoresizingMaskIntoConstraints=NO;r.backgroundColor=UIColor.clearColor;r.layer.cornerRadius=sz/2;r.layer.borderWidth=1.2;r.layer.borderColor=[ZENRed colorWithAlphaComponent:(.055+.018*i)].CGColor;[view insertSubview:r atIndex:0];
-        [NSLayoutConstraint activateConstraints:@[[l.widthAnchor constraintEqualToConstant:sz],[l.heightAnchor constraintEqualToConstant:sz],[l.leadingAnchor constraintEqualToAnchor:view.leadingAnchor constant:-sz*.68],[l.topAnchor constraintEqualToAnchor:view.topAnchor constant:[ly[i]doubleValue]],[r.widthAnchor constraintEqualToConstant:sz],[r.heightAnchor constraintEqualToConstant:sz],[r.trailingAnchor constraintEqualToAnchor:view.trailingAnchor constant:sz*.68],[r.topAnchor constraintEqualToAnchor:view.topAnchor constant:[ry[i]doubleValue]]]];
+    if(!view)return;
+    // Pure deep black + static silver starfield (replaces old white/red rings).
+    view.backgroundColor = [ZENTheme black05];
+    if (![view viewWithTag:7711]) {
+        ZENStarfieldView *stars = [[ZENStarfieldView alloc] initWithFrame:view.bounds];
+        stars.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        stars.tag = 7711;
+        [view insertSubview:stars atIndex:0];
     }
 }
 
@@ -1411,47 +1439,8 @@ static void ZENApplyGlowPulse(UIView *view) {
 }
 
 static void ZENApplyModernButton(UIButton *btn) {
-    btn.layer.cornerRadius = 16;
-    btn.clipsToBounds = NO;
-    btn.layer.masksToBounds = NO;
-    btn.layer.shadowColor = ZENRed.CGColor;
-    btn.layer.shadowOffset = CGSizeZero;
-    btn.layer.shadowRadius = 10;
-    btn.layer.shadowOpacity = 0.28;
-    
-    UIView *gradContainer = [UIView new];
-    gradContainer.frame = btn.bounds;
-    gradContainer.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    gradContainer.layer.cornerRadius = 16;
-    gradContainer.clipsToBounds = YES;
-    gradContainer.userInteractionEnabled = NO;
-    [btn insertSubview:gradContainer atIndex:0];
-    
-    CAGradientLayer *btnGrad = [CAGradientLayer layer];
-    btnGrad.frame = CGRectMake(0, 0, 600, 60);
-    btnGrad.colors = @[
-        (id)[UIColor colorWithRed:0.94 green:0.06 blue:0.15 alpha:1.0].CGColor,
-        (id)[UIColor colorWithRed:0.84 green:0.03 blue:0.08 alpha:1.0].CGColor,
-        (id)[UIColor colorWithRed:0.97 green:0.18 blue:0.25 alpha:1.0].CGColor
-    ];
-    btnGrad.startPoint = CGPointMake(0, 0);
-    btnGrad.endPoint = CGPointMake(1, 1);
-    btnGrad.cornerRadius = 16;
-    [gradContainer.layer addSublayer:btnGrad];
-    
-    CABasicAnimation *gradAnim = [CABasicAnimation animationWithKeyPath:@"colors"];
-    gradAnim.fromValue = btnGrad.colors;
-    gradAnim.toValue = @[
-        (id)[UIColor colorWithRed:0.84 green:0.03 blue:0.08 alpha:1.0].CGColor,
-        (id)[UIColor colorWithRed:0.97 green:0.18 blue:0.25 alpha:1.0].CGColor,
-        (id)[UIColor colorWithRed:0.94 green:0.06 blue:0.15 alpha:1.0].CGColor
-    ];
-    gradAnim.duration = 2.5;
-    gradAnim.autoreverses = YES;
-    gradAnim.repeatCount = HUGE_VALF;
-    [btnGrad addAnimation:gradAnim forKey:@"zen_grad_shift"];
-    
-    ZENApplyGlowPulse(btn);
+    // New theme: shiny silver gradient primary button with black title + glow.
+    [ZENTheme applySilverPrimaryButton:btn radius:16];
 }
 
 // ── ZENAuthVC (Sleek Modern Login Screen) ───────────────────────────
@@ -1465,7 +1454,7 @@ static void ZENApplyModernButton(UIButton *btn) {
     UIActivityIndicatorView*_sp;
     UIView*_card;
 }
--(UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleDarkContent;}
+-(UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleLightContent;}
 -(void)viewDidLoad{
     [super viewDidLoad];
     if (FFKernelExploitSupported()) {
@@ -1839,7 +1828,7 @@ static void ZENApplyModernButton(UIButton *btn) {
     else [[self activeSlotKeys] removeObject:key];
 }
 -(void)dealloc{[_clockTimer invalidate];_clockTimer=nil;}
--(UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleDarkContent;}
+-(UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleLightContent;}
 -(NSArray<ZENSlot*>*)currentSlots{
     if(!_cfg || _tab==4)return @[];
     NSArray<ZENSlot*>*raw = nil;
@@ -4870,7 +4859,7 @@ static BOOL ZENShownChannelGate = NO;
     UIActivityIndicatorView *_sp;
     UILabel *_statusMsg;
 }
--(UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleDarkContent; }
+-(UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
 -(void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.whiteColor;
@@ -5125,7 +5114,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     BOOL _askedAllowPopup;
 }
 
--(UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleDarkContent; }
+-(UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
 
 -(void)viewDidLoad {
     [super viewDidLoad];
@@ -5578,7 +5567,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
 
 // ── ZENInjectorVC ─────────────────────────────────────────────────
 @implementation ZENInjectorVC
--(UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleDarkContent;}
+-(UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleLightContent;}
 -(UIViewController*)childViewControllerForStatusBarStyle{return self.childViewControllers.lastObject;}
 -(void)viewDidLoad{
     [super viewDidLoad];

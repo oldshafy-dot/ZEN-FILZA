@@ -3,6 +3,7 @@
 #import "ZENFileService.h"
 #import "ZENInjectorVC.h"
 #import "ZENSecurity.h"
+#import "ZENTheme.h"
 #import <BackgroundTasks/BackgroundTasks.h>
 
 #define kServerBase ZENServerBaseURL()
@@ -66,9 +67,17 @@ static NSString *const kJesterBgTaskId = @"com.zen.proxy.refresh";
         [self scheduleJesterBgRefresh];
     }
 
-    UIColor *bg = UIColor.whiteColor;
+    // ── ZEN Black / Silver / Glass global theme ──────────────────────
+    [ZENTheme applyGlobalAppearance];
+
+    UIColor *bg = [ZENTheme black05];
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.window.backgroundColor = bg;
+    if (@available(iOS 13.0, *)) {
+        // Forces dark material for system controls (alerts, menus, keyboards).
+        self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    }
+    self.window.tintColor = [ZENTheme silver];
     ZENInjectorVC *vc = [[ZENInjectorVC alloc] init];
     self.window.rootViewController = vc;
     [self.window makeKeyAndVisible];

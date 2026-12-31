@@ -1,0 +1,18 @@
+# Build artifacts
+*.o
+*.obj
+*.ipa
+*.zip
+Payload/
+build/
+DerivedData/
+*.app/
+
+# Xcode / macOS
+.DS_Store
+xcuserdata/
+*.xcuserstate
+
+# Temp logs
+*.log
+zen_build_*.txt
