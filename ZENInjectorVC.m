@@ -1785,7 +1785,7 @@ static NSURL *ZENBackgroundVideoURL(void) {
     if ([[NSFileManager defaultManager] fileExistsAtPath:custom]) {
         return [NSURL fileURLWithPath:custom];
     }
-    NSString *bundle = [[NSBundle mainBundle] pathForResource:@"ZENBackground" ofType:@"mp4"];
+    NSString *bundle = [[NSBundle mainBundle] pathForResource:@"ZenBack" ofType:@"mp4"];
     return bundle.length ? [NSURL fileURLWithPath:bundle] : nil;
 }
 
