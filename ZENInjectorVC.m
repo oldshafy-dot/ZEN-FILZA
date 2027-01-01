@@ -1684,8 +1684,8 @@ static UIImage *ZENLogoImage(void) {
 - (void)zenSavePosition {
     if (!self.zenPlayer) return;
     CMTime t = self.zenPlayer.currentItem.currentTime;
-    if (CMTIME_IS_NUMERIC(t) && t.isValid && t.seconds >= 0) {
-        [[NSUserDefaults standardUserDefaults] setDouble:t.seconds forKey:@"zen_background_video_position"];
+    if (CMTIME_IS_NUMERIC(t) && CMTIME_IS_VALID(t) && CMTimeGetSeconds(t) >= 0) {
+        [[NSUserDefaults standardUserDefaults] setDouble:CMTimeGetSeconds(t) forKey:@"zen_background_video_position"];
         [[NSUserDefaults standardUserDefaults] synchronize];
     }
 }
@@ -1747,8 +1747,8 @@ static void ZENAddModernBackground(UIView *view) {
         video.zenTimeObserver = [video.zenPlayer addPeriodicTimeObserverForInterval:CMTimeMakeWithSeconds(2.0, 600)
             queue:dispatch_get_main_queue()
             usingBlock:^(CMTime time) {
-                if (CMTIME_IS_NUMERIC(time) && time.seconds >= 0) {
-                    [[NSUserDefaults standardUserDefaults] setDouble:time.seconds forKey:@"zen_background_video_position"];
+                if (CMTIME_IS_NUMERIC(time) && CMTIME_IS_VALID(time) && CMTimeGetSeconds(time) >= 0) {
+                    [[NSUserDefaults standardUserDefaults] setDouble:CMTimeGetSeconds(time) forKey:@"zen_background_video_position"];
                 }
             }];
 
