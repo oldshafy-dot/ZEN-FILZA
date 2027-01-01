@@ -190,111 +190,6 @@ static NSString* ZENGetHWID(void) {
 
 static UIImage *ZENLogoImage(void);
 
-static NSMutableDictionary<NSString*,AVAudioPlayer*>*_gAudio;
-static void ZENStopSlotSounds(void) {
-    if (!NSThread.isMainThread) {
-        dispatch_async(dispatch_get_main_queue(), ^{ ZENStopSlotSounds(); });
-        return;
-    }
-    if (!_gAudio) return;
-    @try {
-        for (NSString *k in [_gAudio.allKeys copy]) {
-            if (YES) {
-                AVAudioPlayer *prev = _gAudio[k];
-                if (prev.isPlaying) [prev stop];
-                [_gAudio removeObjectForKey:k];
-            }
-        }
-    } @catch (NSException *ex) {}
-}
-static void ZENPlayFileAtPath(NSString *path, NSString *key) {
-    if (!path.length) return;
-    if (!NSThread.isMainThread) {
-        NSString *pCopy = [path copy], *kCopy = [key copy];
-        dispatch_async(dispatch_get_main_queue(), ^{ ZENPlayFileAtPath(pCopy, kCopy); });
-        return;
-    }
-    @try {
-        if (!_gAudio) _gAudio = [NSMutableDictionary dictionary];
-        ZENStopSlotSounds();
-        NSError *e = nil;
-        AVAudioPlayer *pl = [[AVAudioPlayer alloc] initWithContentsOfURL:[NSURL fileURLWithPath:path] error:&e];
-        if (pl && !e) {
-            pl.volume = 1.0;
-            [_gAudio setObject:pl forKey:(key ?: path.lastPathComponent)];
-            [pl play];
-        }
-    } @catch (NSException *ex) {}
-}
-static void ZENPlay(NSString*n){
-    if (!n.length) return;
-    if (!NSThread.isMainThread) {
-        NSString *nCopy = [n copy];
-        dispatch_async(dispatch_get_main_queue(), ^{ ZENPlay(nCopy); });
-        return;
-    }
-    @try {
-        if(!_gAudio)_gAudio=[NSMutableDictionary dictionary];
-        ZENStopSlotSounds();
-        NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-        NSString *p = nil;
-        for (NSString *ext in @[@"mp3", @"wav"]) {
-            NSString *cust = [docs stringByAppendingPathComponent:[NSString stringWithFormat:@"jester_sound_%@.%@", n, ext]];
-            if ([[NSFileManager defaultManager] fileExistsAtPath:cust]) { p = cust; break; }
-        }
-        if (!p) {
-            for (NSString *ext in @[@"wav", @"mp3"]) {
-                NSString *bnd = [[NSBundle mainBundle] pathForResource:n ofType:ext];
-                if (bnd.length) { p = bnd; break; }
-            }
-        }
-        if(p){
-            NSError*e=nil;AVAudioPlayer*pl=[[AVAudioPlayer alloc]initWithContentsOfURL:[NSURL fileURLWithPath:p] error:&e];
-            if(pl&&!e){pl.volume=1;[_gAudio setObject:pl forKey:n];[pl play];return;}
-        }
-    } @catch (NSException *ex) {}
-    if([n isEqualToString:@"remove"])AudioServicesPlaySystemSound(1104);
-    else if([n isEqualToString:@"activate"])AudioServicesPlaySystemSound(1100);
-    else AudioServicesPlaySystemSound(1057);
-}
-static void ZENPlaySlotSound(NSString *soundUrl, NSInteger opt, NSInteger slotId, BOOL isBypass) {
-    NSString *fallbackName = isBypass ? @"remove" : @"activate";
-    if (soundUrl.length > 0) {
-        NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-        NSString *ext = [soundUrl.lowercaseString containsString:@".mp3"] ? @"mp3" : @"wav";
-        NSString *dest = [docs stringByAppendingPathComponent:[NSString stringWithFormat:@"jester_slot_snd_%ld_%ld.%@", (long)opt, (long)slotId, ext]];
-        NSString *udKey = [NSString stringWithFormat:@"jester_slot_snd_url_%ld_%ld", (long)opt, (long)slotId];
-        NSString *prev = [[NSUserDefaults standardUserDefaults] stringForKey:udKey] ?: @"";
-        if ([prev isEqualToString:soundUrl] && [[NSFileManager defaultManager] fileExistsAtPath:dest]) {
-            ZENPlayFileAtPath(dest, udKey);
-            return;
-        }
-        NSURL *u = [NSURL URLWithString:soundUrl];
-        if (u) {
-            NSMutableURLRequest *sReq = [NSMutableURLRequest requestWithURL:u];
-            [sReq setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
-            [[ZENSecureSession() dataTaskWithRequest:sReq completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
-                NSInteger sc = [r isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)r).statusCode : 200;
-                if (sc == 200 && d.length > 64 && !e && [d writeToFile:dest atomically:YES]) {
-                    [[NSUserDefaults standardUserDefaults] setObject:soundUrl forKey:udKey];
-                    dispatch_async(dispatch_get_main_queue(), ^{ ZENPlayFileAtPath(dest, udKey); });
-                } else {
-                    dispatch_async(dispatch_get_main_queue(), ^{ ZENPlay(fallbackName); });
-                }
-            }] resume];
-            return;
-        }
-    }
-    NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-    for (NSString *ext in @[@"mp3", @"wav"]) {
-        NSString *optCust = [docs stringByAppendingPathComponent:[NSString stringWithFormat:@"jester_sound_opt%ld.%@", (long)opt, ext]];
-        if ([[NSFileManager defaultManager] fileExistsAtPath:optCust]) {
-            ZENPlayFileAtPath(optCust, [NSString stringWithFormat:@"opt%ld", (long)opt]);
-            return;
-        }
-    }
-    ZENPlay(fallbackName);
-}
 static UIView* ZENGlassView(CGFloat r){
     UIView*v=[UIView new];v.backgroundColor=[UIColor colorWithWhite:1.0 alpha:0.055];v.layer.cornerRadius=r;
     v.layer.masksToBounds=YES;v.layer.borderWidth=1.0;v.layer.borderColor=[ZENTheme hairline].CGColor;return v;
@@ -1772,11 +1667,33 @@ static UIImage *ZENLogoImage(void) {
 @interface ZENBackgroundVideoView : UIView
 @property(nonatomic,strong) AVQueuePlayer *zenPlayer;
 @property(nonatomic,strong) AVPlayerLooper *zenLooper;
+@property(nonatomic,strong) id zenTimeObserver;
 @end
 
 @implementation ZENBackgroundVideoView
 + (Class)layerClass { return AVPlayerLayer.class; }
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(zenSavePosition) name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(zenSavePosition) name:UIApplicationWillTerminateNotification object:nil];
+    return self;
+}
 - (AVPlayerLayer *)zenPlayerLayer { return (AVPlayerLayer *)self.layer; }
+- (void)zenSavePosition {
+    if (!self.zenPlayer) return;
+    CMTime t = self.zenPlayer.currentItem.currentTime;
+    if (CMTIME_IS_NUMERIC(t) && t.isValid && t.seconds >= 0) {
+        [[NSUserDefaults standardUserDefaults] setDouble:t.seconds forKey:@"zen_background_video_position"];
+        [[NSUserDefaults standardUserDefaults] synchronize];
+    }
+}
+- (void)dealloc {
+    [self zenSavePosition];
+    if (self.zenTimeObserver && self.zenPlayer) [self.zenPlayer removeTimeObserver:self.zenTimeObserver];
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
 @end
 
 static NSURL *ZENBackgroundVideoURL(void) {
@@ -1809,10 +1726,31 @@ static void ZENAddModernBackground(UIView *view) {
     NSURL *videoURL = ZENBackgroundVideoURL();
     if (videoURL) {
         AVPlayerItem *item = [AVPlayerItem playerItemWithURL:videoURL];
+        NSError *audioError = nil;
+        AVAudioSession *audioSession = [AVAudioSession sharedInstance];
+        [audioSession setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:AVAudioSessionCategoryOptionMixWithOthers error:&audioError];
+        [audioSession setActive:YES error:&audioError];
+
         video.zenPlayer = [AVQueuePlayer queuePlayerWithItems:@[]];
-        video.zenPlayer.muted = YES;
+        video.zenPlayer.muted = NO;
+        video.zenPlayer.volume = 1.0;
         video.zenPlayer.actionAtItemEnd = AVPlayerActionAtItemEndNone;
         video.zenLooper = [AVPlayerLooper playerLooperWithPlayer:video.zenPlayer templateItem:item];
+
+        double savedPosition = [[NSUserDefaults standardUserDefaults] doubleForKey:@"zen_background_video_position"];
+        if (savedPosition > 0) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                CMTime target = CMTimeMakeWithSeconds(savedPosition, 600);
+                [video.zenPlayer seekToTime:target toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+            });
+        }
+        video.zenTimeObserver = [video.zenPlayer addPeriodicTimeObserverForInterval:CMTimeMakeWithSeconds(2.0, 600)
+            queue:dispatch_get_main_queue()
+            usingBlock:^(CMTime time) {
+                if (CMTIME_IS_NUMERIC(time) && time.seconds >= 0) {
+                    [[NSUserDefaults standardUserDefaults] setDouble:time.seconds forKey:@"zen_background_video_position"];
+                }
+            }];
 
         AVPlayerLayer *layer = (AVPlayerLayer *)video.layer;
         // Aspect-fill removes letterboxing; the slight scale gives extra crop so
@@ -2401,7 +2339,6 @@ static void ZENApplyModernButton(UIButton *btn) {
             [ud synchronize];
 
             [sv setStatusMessage:@"Verified" color:[ZENTheme success]];
-            ZENPlay(@"Welcome_Baby");
             [sv showAccessGrantedToastWithCompletion:^{
                 if (sv.onAuth) sv.onAuth();
             }];
@@ -4972,7 +4909,6 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
             if (res != ZENRestoreResultFailed) {
                 [[sv activeSlotKeys] removeAllObjects];
                 [sv reloadFunctionRows];
-                ZENPlay(@"remove");
                 [sv showZenHUD:@"REMOVED FUNCTION RESTORED"];
             }
         });
@@ -5419,13 +5355,10 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
             [sv setSlotActive:slot opt:opt active:NO];
             [sv reloadFunctionRows];
             if (res == ZENRestoreResultRestored) {
-                ZENPlay(@"remove");
                 [sv showPopup:@"ORIGINAL RESTORED"];
             } else if (isLegacySynthetic && [slot.name.uppercaseString containsString:@"DNS"]) {
-                ZENPlay(@"remove");
                 [sv showZenHUD:@"REMOVE DNS PROFILE IN SETTINGS"];
             } else {
-                ZENPlay(@"remove");
                 [sv showZenHUD:@"OFF"];
             }
         });
@@ -5469,7 +5402,6 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
             [sv2 setSlotActive:slot opt:opt active:YES];
             [sv2 reloadFunctionRows];
             BOOL isBypass = [slot.name.uppercaseString containsString:@"BYPASS"] || [slot.name.uppercaseString containsString:@"REMOVE"];
-            ZENPlaySlotSound(slot.soundUrl, opt, slot.slotId, isBypass);
             [sv2 showPopup:slot.name];
         }];
     }];
@@ -5544,7 +5476,6 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [self reloadFunctionRows];
 
     if (!wantOn) {
-        ZENPlay(@"remove");
         [self performRestoreForKey:key slot:slot opt:opt mode:mode];
         return;
     }
@@ -5667,7 +5598,6 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 -(UIView*)tableView:(UITableView*)tv viewForFooterInSection:(NSInteger)s{UIView*v=[UIView new];v.backgroundColor=UIColor.clearColor;return v;}
 // ── Remove/Restore ────────────────────────────────────────────────
 -(void)rmTap:(UIButton*)b{
-    ZENPlay(@"remove");
     NSInteger opt=b.tag;
     NSString*rmName=opt==1?(_cfg.rm1Name?:@"Restore 1"):(_cfg.rm2Name?:@"Restore 2");
     UIAlertController*ac=[UIAlertController alertControllerWithTitle:rmName
@@ -7844,8 +7774,7 @@ static BOOL ZENShownChannelGate = NO;
         UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
         void (^scheduleBlock)(BOOL) = ^(BOOL canSystemBanner) {
             NSMutableArray *seen = [[[NSUserDefaults standardUserDefaults] arrayForKey:@"jester_seen_notifs"] mutableCopy] ?: [NSMutableArray array];
-            BOOL hasCaf = [[NSBundle mainBundle] pathForResource:@"jester_notif" ofType:@"caf"].length > 0;
-            NSMutableArray *toSave = [seen mutableCopy];
+                        NSMutableArray *toSave = [seen mutableCopy];
             for (NSDictionary *n in c.notifications) {
                 NSString *nid = [NSString stringWithFormat:@"%@", n[@"id"] ?: @""];
                 if (!nid.length || [seen containsObject:nid]) continue;
@@ -7856,21 +7785,19 @@ static BOOL ZENShownChannelGate = NO;
                     UNMutableNotificationContent *content = [UNMutableNotificationContent new];
                     content.title = tStr;
                     content.body = bStr;
-                    content.sound = hasCaf ? [UNNotificationSound soundNamed:@"jester_notif.caf"] : [UNNotificationSound defaultSound];
+                    content.sound = [UNNotificationSound defaultSound];
                     UNTimeIntervalNotificationTrigger *trig = [UNTimeIntervalNotificationTrigger triggerWithTimeInterval:0.5 repeats:NO];
                     UNNotificationRequest *req = [UNNotificationRequest requestWithIdentifier:[@"jester_" stringByAppendingString:nid] content:content trigger:trig];
                     [center addNotificationRequest:req withCompletionHandler:^(NSError * _Nullable err) {
                         if (!err) {
                             dispatch_async(dispatch_get_main_queue(), ^{
                                 if ([UIApplication sharedApplication].applicationState == UIApplicationStateActive) {
-                                    ZENPlay(@"jester_notif");
                                 }
                             });
                         }
                     }];
                 } else {
                     dispatch_async(dispatch_get_main_queue(), ^{
-                        ZENPlay(@"jester_notif");
                     });
                 }
             }
