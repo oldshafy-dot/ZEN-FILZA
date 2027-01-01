@@ -6572,8 +6572,8 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 
     UIButton *card = [UIButton buttonWithType:UIButtonTypeCustom];
     card.translatesAutoresizingMaskIntoConstraints = NO;
-    card.backgroundColor = [ZENTheme black12];
-    card.layer.cornerRadius = 18;
+    card.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.12];
+    card.layer.cornerRadius = 14;
     card.layer.borderWidth = 1.1;
     card.layer.borderColor = locked ? [[ZENTheme danger] colorWithAlphaComponent:0.45].CGColor : [ZENTheme hairlineStrong].CGColor;
     card.tag = idx;
@@ -6583,7 +6583,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     UIImageView *icon = [UIImageView new]; icon.translatesAutoresizingMaskIntoConstraints = NO;
     icon.contentMode = UIViewContentModeScaleAspectFit;
     icon.backgroundColor = [ZENTheme glassFillHi];
-    icon.layer.cornerRadius = 13; icon.layer.masksToBounds = YES;
+    icon.layer.cornerRadius = 9; icon.layer.masksToBounds = YES;
     icon.layer.borderWidth = 1.0; icon.layer.borderColor = [ZENTheme hairline].CGColor;
     NSString *catIconURL = [c[@"icon"] isKindOfClass:NSString.class] ? c[@"icon"] : @"";
     ZENLoadIconIntoImageView(icon, catIconURL, [UIImage systemImageNamed:[self iconForCategorySlug:slug]], locked ? [ZENTheme danger] : [ZENTheme silver]);
