@@ -1676,9 +1676,30 @@ static UIImage *ZENLogoImage(void) {
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (!self) return nil;
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(zenSavePosition) name:UIApplicationDidEnterBackgroundNotification object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(zenSavePosition) name:UIApplicationWillTerminateNotification object:nil];
+
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    [nc addObserver:self selector:@selector(zenAppDidEnterBackground) name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [nc addObserver:self selector:@selector(zenAppWillEnterForeground) name:UIApplicationWillEnterForegroundNotification object:nil];
+    [nc addObserver:self selector:@selector(zenSavePosition) name:UIApplicationWillTerminateNotification object:nil];
     return self;
+}
+- (void)zenAppDidEnterBackground {
+    [self zenSavePosition];
+    [self.zenPlayer pause];
+
+    // Do not allow the cinematic background to keep audio playing while
+    // ZEN is minimized. The player resumes when the app returns.
+    [[AVAudioSession sharedInstance] setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
+}
+- (void)zenAppWillEnterForeground {
+    if (!self.zenPlayer) return;
+    AVAudioSession *audioSession = [AVAudioSession sharedInstance];
+    [audioSession setCategory:AVAudioSessionCategoryPlayback
+                         mode:AVAudioSessionModeMoviePlayback
+                      options:AVAudioSessionCategoryOptionMixWithOthers
+                        error:nil];
+    [audioSession setActive:YES error:nil];
+    [self.zenPlayer play];
 }
 - (AVPlayerLayer *)zenPlayerLayer { return (AVPlayerLayer *)self.layer; }
 - (void)zenSavePosition {
@@ -4111,7 +4132,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     }
     [content addSubview:pCard];
 
-    UIButton *lCard = [self zenAccountCardWithIcon:@"key.fill" title:@"License"
+    UIButton *lCard = [self zenAccountCardWithIcon:@"checkmark.seal.fill" title:@"License"
                                           subtitle:[NSString stringWithFormat:@"%@ · %@", tier, exp] tag:1];
     [content addSubview:lCard];
 
@@ -4122,7 +4143,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     UILabel *actLbl = [self zenSectionLabel:@"ACTIONS"];
     [content addSubview:actLbl];
 
-    UIButton *changeBtn = [self zenActionButton:@"CHANGE LICENSE KEY" icon:@"key.icloud.fill" style:0];
+    UIButton *changeBtn = [self zenActionButton:@"CHANGE LICENSE KEY" icon:@"checkmark.seal.fill" style:0];
     [changeBtn addTarget:self action:@selector(changeKeyTap) forControlEvents:UIControlEventTouchUpInside];
     [content addSubview:changeBtn];
 
@@ -6002,11 +6023,9 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     _detailView.clipsToBounds = YES;
     [self.view addSubview:_detailView];
 
-    ZENStarfieldView *detailStars = [[ZENStarfieldView alloc] init];
-    detailStars.translatesAutoresizingMaskIntoConstraints = NO;
-    detailStars.userInteractionEnabled = NO;
-    detailStars.brightness = 0.8;
-    [_detailView addSubview:detailStars];
+    // Detail pages (Profile / License / Device / Settings) use the same
+    // cinematic video background instead of the legacy starfield.
+    ZENAddModernBackground(_detailView);
 
     _detailBack = [UIButton buttonWithType:UIButtonTypeSystem];
     _detailBack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -6150,11 +6169,6 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [_detailView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:12],
         [_detailView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
         [_detailView.bottomAnchor constraintEqualToAnchor:tabBar.topAnchor constant:-10],
-
-        [detailStars.topAnchor constraintEqualToAnchor:_detailView.topAnchor],
-        [detailStars.bottomAnchor constraintEqualToAnchor:_detailView.bottomAnchor],
-        [detailStars.leadingAnchor constraintEqualToAnchor:_detailView.leadingAnchor],
-        [detailStars.trailingAnchor constraintEqualToAnchor:_detailView.trailingAnchor],
 
         [_detailBack.leadingAnchor constraintEqualToAnchor:_detailView.leadingAnchor constant:8],
         [_detailBack.topAnchor constraintEqualToAnchor:_detailView.topAnchor constant:6],
