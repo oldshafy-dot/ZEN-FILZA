@@ -4856,17 +4856,9 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     }
 }
 -(void)buildBackground{
-    ZENAnimatedBackgroundView *bg=[[ZENAnimatedBackgroundView alloc] initWithFrame:self.view.bounds];
-    bg.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
-    bg.logoY=0.5;
-    bg.repeats=YES;
-    bg.tag = 7710;
-    BOOL fxOn = YES;
-    if ([[NSUserDefaults standardUserDefaults] objectForKey:@"zen_bg_effects"]) {
-        fxOn = [[NSUserDefaults standardUserDefaults] boolForKey:@"zen_bg_effects"];
-    }
-    bg.alpha = fxOn ? 1.0 : 0.0;
-    [self.view insertSubview:bg atIndex:0];
+    // Main ZEN screen uses the same cinematic looping video layer as the
+    // onboarding/auth screens. UI cards remain above it and are translucent.
+    ZENAddModernBackground(self.view);
 }
 -(void)loadConfig{
     _connLbl.text=@"Connecting...";_connLbl.textColor=ZENGray;
