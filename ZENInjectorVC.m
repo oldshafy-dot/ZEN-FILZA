@@ -3127,7 +3127,8 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [content addSubview:sub];
 
     NSString *key = [[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey] ?: @"";
-    NSString *tier = ([[[NSUserDefaults standardUserDefaults] stringForKey:kKeyTier] ?: @"premium"] uppercaseString);
+    NSString *tierRawAcc = [[NSUserDefaults standardUserDefaults] stringForKey:kKeyTier] ?: @"premium";
+    NSString *tier = tierRawAcc.uppercaseString;
     NSString *maskedKey = key.length > 10 ? [NSString stringWithFormat:@"%@…%@", [key substringToIndex:6], [key substringFromIndex:key.length-4]] : (key.length ? key : @"No key");
     NSString *exp = [[NSUserDefaults standardUserDefaults] stringForKey:kKeyExpiresAt] ?: @"PERMANENT";
 
@@ -3425,7 +3426,8 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     NSString *key = [[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey] ?: @"—";
     NSString *exp = [[NSUserDefaults standardUserDefaults] stringForKey:kKeyExpiresAt] ?: @"PERMANENT";
     NSString *created = [[NSUserDefaults standardUserDefaults] stringForKey:kKeyCreatedAt] ?: @"—";
-    NSString *tier = ([[[NSUserDefaults standardUserDefaults] stringForKey:kKeyTier] ?: @"premium"] uppercaseString);
+    NSString *tierRawLic = [[NSUserDefaults standardUserDefaults] stringForKey:kKeyTier] ?: @"premium";
+    NSString *tier = tierRawLic.uppercaseString;
     NSString *hwid = ZENGetHWID();
     NSString *hwShort = [NSString stringWithFormat:@"%@…", [[hwid substringToIndex:MIN(12,hwid.length)] uppercaseString]];
     NSString *dev = [NSString stringWithFormat:@"%@ · iOS %@", [UIDevice currentDevice].model, [UIDevice currentDevice].systemVersion];
@@ -5964,8 +5966,8 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [[NSUserDefaults standardUserDefaults] setBool:on forKey:@"zen_bg_effects"];
     [[NSUserDefaults standardUserDefaults] synchronize];
     // Keep the Settings and Appearance-page switches in sync.
-    for (NSInteger t in @[@9101, @9102]) {
-        UISwitch *other = (UISwitch*)[self.view viewWithTag:t.integerValue];
+    for (NSNumber *tn in @[@9101, @9102]) {
+        UISwitch *other = (UISwitch*)[self.view viewWithTag:tn.integerValue];
         if ([other isKindOfClass:UISwitch.class] && other != sw) [other setOn:on animated:YES];
     }
     [UIView animateWithDuration:0.25 animations:^{
@@ -6450,6 +6452,65 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     ]];
     return sv;
 }
+
+-(void)updateLiveClock {
+    NSDate *now = [NSDate date];
+    NSCalendar *cal = [NSCalendar currentCalendar];
+    NSDateComponents *dc = [cal components:(NSCalendarUnitHour|NSCalendarUnitMinute|NSCalendarUnitSecond) fromDate:now];
+    CGFloat secA = (dc.second / 60.0) * 2.0 * M_PI;
+    CGFloat minA = ((dc.minute + dc.second / 60.0) / 60.0) * 2.0 * M_PI;
+    CGFloat hrA  = (((dc.hour % 12) + dc.minute / 60.0) / 12.0) * 2.0 * M_PI;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _secHand.transform = CATransform3DMakeRotation(secA, 0, 0, 1);
+    _minHand.transform = CATransform3DMakeRotation(minA, 0, 0, 1);
+    _hrHand.transform  = CATransform3DMakeRotation(hrA, 0, 0, 1);
+    [CATransaction commit];
+
+    NSString *expRaw = [[NSUserDefaults standardUserDefaults] stringForKey:kKeyExpiresAt] ?: @"";
+    if (!expRaw.length || [expRaw.uppercaseString containsString:@"PERM"] || [expRaw.uppercaseString containsString:@"LIFE"]) {
+        _timerLbl.text = @"LIFETIME";
+        _timerStatusLbl.text = @"ΓùÅ UNLIMITED ACCESS";
+        _timerStatusLbl.textColor = ZENGreen;
+        return;
+    }
+    NSDate *expDate = nil;
+    if ([expRaw doubleValue] > 1000000000) {
+        expDate = [NSDate dateWithTimeIntervalSince1970:[expRaw doubleValue]];
+    } else {
+        NSArray *fmts = @[@"yyyy-MM-dd'T'HH:mm:ss", @"yyyy-MM-dd HH:mm:ss", @"yyyy-MM-dd"];
+        NSDateFormatter *df = [NSDateFormatter new];
+        df.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        for (NSString *f in fmts) {
+            df.dateFormat = f;
+            expDate = [df dateFromString:[expRaw substringToIndex:MIN(expRaw.length, f.length)]];
+            if (expDate) break;
+        }
+    }
+    if (!expDate) {
+        _timerLbl.text = expRaw;
+        _timerStatusLbl.text = @"ΓùÅ ACTIVE";
+        _timerStatusLbl.textColor = ZENGreen;
+        return;
+    }
+    NSTimeInterval rem = [expDate timeIntervalSinceDate:now];
+    if (rem <= 0) {
+        _timerLbl.text = @"00:00:00";
+        _timerStatusLbl.text = @"ΓùÅ EXPIRED";
+        _timerStatusLbl.textColor = [ZENTheme danger];
+    } else {
+        NSInteger d = (NSInteger)(rem / 86400);
+        NSInteger h = ((NSInteger)rem % 86400) / 3600;
+        NSInteger m = ((NSInteger)rem % 3600) / 60;
+        NSInteger s = (NSInteger)rem % 60;
+        _timerLbl.text = (d > 0) ? [NSString stringWithFormat:@"%ldd %02ld:%02ld:%02ld", (long)d, (long)h, (long)m, (long)s]
+                                 : [NSString stringWithFormat:@"%02ld:%02ld:%02ld", (long)h, (long)m, (long)s];
+        _timerStatusLbl.text = @"ΓùÅ LIVE COUNTDOWN";
+        _timerStatusLbl.textColor = ZENGreen;
+    }
+}
+
+static BOOL ZENShownChannelGate = NO;
 
 -(void)processNotificationsAndNotice:(ZENConfig*)c {
     if (c.channelGateEnabled && !ZENShownChannelGate && ![self.view viewWithTag:9899]) {
