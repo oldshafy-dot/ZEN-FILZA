@@ -1769,11 +1769,61 @@ static UIImage *ZENLogoImage(void) {
     });
     return cached;
 }
+@interface ZENBackgroundVideoView : UIView
+@property(nonatomic,strong) AVQueuePlayer *zenPlayer;
+@property(nonatomic,strong) AVPlayerLooper *zenLooper;
+@end
+
+@implementation ZENBackgroundVideoView
++ (Class)layerClass { return AVPlayerLayer.class; }
+- (AVPlayerLayer *)zenPlayerLayer { return (AVPlayerLayer *)self.layer; }
+@end
+
+static NSURL *ZENBackgroundVideoURL(void) {
+    NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    NSString *custom = [docs stringByAppendingPathComponent:@"ZENBackground.mp4"];
+    if ([[NSFileManager defaultManager] fileExistsAtPath:custom]) {
+        return [NSURL fileURLWithPath:custom];
+    }
+    NSString *bundle = [[NSBundle mainBundle] pathForResource:@"ZENBackground" ofType:@"mp4"];
+    return bundle.length ? [NSURL fileURLWithPath:bundle] : nil;
+}
+
 static void ZENAddModernBackground(UIView *view) {
     if (!view) return;
-    // Clean deep-black background with a small number of subtle sky-like dots.
-    // No large stars, no falling-star effect, no white/grey haze.
+
+    // Full-screen black base with a looping local video behind every translucent UI layer.
     view.backgroundColor = [ZENTheme black00];
+
+    UIView *oldVideo = [view viewWithTag:7710];
+    if (oldVideo) [oldVideo removeFromSuperview];
+
+    ZENBackgroundVideoView *video = [[ZENBackgroundVideoView alloc] initWithFrame:view.bounds];
+    video.tag = 7710;
+    video.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    video.userInteractionEnabled = NO;
+    video.backgroundColor = UIColor.blackColor;
+    video.alpha = 0.78;
+    [view insertSubview:video atIndex:0];
+
+    NSURL *videoURL = ZENBackgroundVideoURL();
+    if (videoURL) {
+        AVPlayerItem *item = [AVPlayerItem playerItemWithURL:videoURL];
+        video.zenPlayer = [AVQueuePlayer queuePlayerWithItems:@[]];
+        video.zenPlayer.muted = YES;
+        video.zenPlayer.actionAtItemEnd = AVPlayerActionAtItemEndNone;
+        video.zenLooper = [AVPlayerLooper playerLooperWithPlayer:video.zenPlayer templateItem:item];
+
+        AVPlayerLayer *layer = (AVPlayerLayer *)video.layer;
+        // Aspect-fill removes letterboxing; the slight scale gives extra crop so
+        // top/bottom black bars in the source video do not remain visible.
+        layer.videoGravity = AVLayerVideoGravityResizeAspectFill;
+        layer.masksToBounds = YES;
+        layer.contentsScale = UIScreen.mainScreen.scale;
+        video.transform = CGAffineTransformMakeScale(1.08, 1.08);
+        [video.zenPlayer play];
+    }
+
     UIView *oldDots = [view viewWithTag:7711];
     if (oldDots) [oldDots removeFromSuperview];
 
@@ -1800,13 +1850,12 @@ static void ZENAddModernBackground(UIView *view) {
     for (NSValue *v in points) {
         CGPoint p = v.CGPointValue;
         UIView *dot = [[UIView alloc] initWithFrame:CGRectMake(p.x-1.0, p.y-1.0, 2.0, 2.0)];
-        dot.backgroundColor = [[ZENTheme silver] colorWithAlphaComponent:0.20];
+        dot.backgroundColor = [[ZENTheme silver] colorWithAlphaComponent:0.26];
         dot.layer.cornerRadius = 1.0;
         [dots addSubview:dot];
     }
-    [view insertSubview:dots atIndex:0];
+    [view insertSubview:dots aboveSubview:video];
 }
-
 // ── Falling Particle Effect (CAEmitterLayer) ───────────────────────
 static void ZENAddFallingParticles(UIView *view) {
     (void)view;
