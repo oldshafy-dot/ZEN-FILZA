@@ -4322,7 +4322,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [statusCard addSubview:srow];
 
     // Developer
-    UIView *devCard = ZENGlassView(18); devCard.translatesAutoresizingMaskIntoConstraints = NO; devCard.backgroundColor = [ZENTheme black12];
+    UIView *devCard = ZENGlassView(18); devCard.translatesAutoresizingMaskIntoConstraints = NO; devCard.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.12];
     [c addSubview:devCard];
     UILabel *dCap = [UILabel new]; dCap.translatesAutoresizingMaskIntoConstraints = NO; dCap.text = @"DEVELOPER";
     dCap.font = [UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightBold]; dCap.textColor = [ZENTheme silverMute];
@@ -6729,7 +6729,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     // ── Device ID card ──
     UIButton *devCard = [UIButton buttonWithType:UIButtonTypeCustom];
     devCard.translatesAutoresizingMaskIntoConstraints = NO;
-    devCard.backgroundColor = [ZENTheme black12];
+    devCard.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.12];
     devCard.layer.cornerRadius = 18;
     devCard.layer.borderWidth = 1.0;
     devCard.layer.borderColor = [ZENTheme hairline].CGColor;
@@ -7511,7 +7511,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     sv.showsVerticalScrollIndicator = NO;
     UIView *c = [UIView new]; c.translatesAutoresizingMaskIntoConstraints = NO; [sv addSubview:c];
 
-    UIView *hero = ZENGlassView(22); hero.translatesAutoresizingMaskIntoConstraints = NO; hero.backgroundColor = [ZENTheme black12];
+    UIView *hero = ZENGlassView(22); hero.translatesAutoresizingMaskIntoConstraints = NO; hero.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.10];
     [c addSubview:hero];
     UIImageView *ic = [UIImageView new]; ic.translatesAutoresizingMaskIntoConstraints = NO;
     ic.image = [UIImage systemImageNamed:@"paperplane.circle.fill"]; ic.tintColor = [ZENTheme silver];
