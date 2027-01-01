@@ -309,6 +309,71 @@ static void ZENAddTouchAnimation(UIButton *btn) {
     objc_setAssociatedObject(btn, "ZENTouchAnim", @"1", OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+// ── Online profile (name + avatar): Key → Profile → Device → HWID ──
+static NSString *ZENProfileAvatarPath(void) {
+    return [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject
+            stringByAppendingPathComponent:@"zen_avatar.jpg"];
+}
+static NSData *ZENProfileAvatarData(void) {
+    return [NSData dataWithContentsOfFile:ZENProfileAvatarPath()];
+}
+static NSString *ZENProfileNameLocal(void) {
+    NSString *n = [[NSUserDefaults standardUserDefaults] stringForKey:@"zen_profile_name"];
+    return n.length ? n : @"";
+}
+// Best-effort sync to the signed backend profile endpoint. The pending flag lets
+// the main screen retry silently when the device was offline during setup.
+static void ZENProfileSyncOnline(NSString *name, NSData *avatarJPEG, void (^completion)(BOOL ok)) {
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    NSString *key = [ud stringForKey:kSavedKey] ?: @"";
+    NSString *hwid = ZENGetHWID() ?: @"";
+    if (!key.length || !hwid.length) {
+        if (completion) completion(NO);
+        return;
+    }
+    NSString *urlStr = [NSString stringWithFormat:@"%@/api/v2/profile", kServerBase];
+    NSURL *url = [NSURL URLWithString:urlStr];
+    if (!url) { if (completion) completion(NO); return; }
+    NSMutableDictionary *body = [NSMutableDictionary dictionary];
+    if (name.length) body[@"name"] = name;
+    if (avatarJPEG.length) {
+        NSString *b64 = [avatarJPEG base64EncodedStringWithOptions:0];
+        if (b64.length) body[@"avatar"] = [@"data:image/jpeg;base64," stringByAppendingString:b64];
+    }
+    NSData *payload = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
+    if (!payload) { if (completion) completion(NO); return; }
+    [ud setBool:YES forKey:@"zen_profile_sync_pending"];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+    req.HTTPMethod = @"POST";
+    req.cachePolicy = NSURLRequestReloadIgnoringLocalAndRemoteCacheData;
+    req.timeoutInterval = 15.0;
+    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    req.HTTPBody = payload;
+    ZENSignRequest(req, hwid);
+    [[ZENSecureSession() dataTaskWithRequest:req completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+        NSInteger code = [r isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)r).statusCode : 0;
+        BOOL ok = (!e && code >= 200 && code < 300);
+        if (ok) {
+            [[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"zen_profile_sync_pending"];
+            [[NSUserDefaults standardUserDefaults] synchronize];
+        }
+        if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(ok); });
+    }] resume];
+}
+static UIImage *ZENResizedAvatar(UIImage *img, CGFloat maxSide) {
+    if (!img) return nil;
+    CGSize s = img.size;
+    CGFloat longest = MAX(s.width, s.height);
+    if (longest <= maxSide || longest <= 0) return img;
+    CGFloat scale = maxSide / longest;
+    CGSize target = CGSizeMake(floor(s.width * scale), floor(s.height * scale));
+    UIGraphicsBeginImageContextWithOptions(target, NO, 1.0);
+    [img drawInRect:CGRectMake(0, 0, target.width, target.height)];
+    UIImage *out = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return out ?: img;
+}
+
 static BOOL ZENBlobSwapReady = NO;
 
 static BOOL ZENEnsureDirGranted(NSString *dir) {
@@ -1742,7 +1807,7 @@ static void ZENApplyModernButton(UIButton *btn) {
     [ZENTheme applySilverPrimaryButton:btn radius:16];
 }
 
-// ── ZENAuthVC (Sleek Modern Login Screen) ───────────────────────────
+// ── ZENAuthVC — Black / Silver Glass License Onboarding ────────────
 @interface ZENAuthVC : UIViewController<UITextFieldDelegate>
 @property (copy) void(^onAuth)(void);
 @end
@@ -1752,8 +1817,17 @@ static void ZENApplyModernButton(UIButton *btn) {
     UIButton*_btn;
     UIActivityIndicatorView*_sp;
     UIView*_card;
+    UIView*_heroRing;
+    UIImageView*_heroImg;
+    CAShapeLayer *_orbitRing;
+    BOOL _busy;
+    BOOL _toastShown;
 }
 -(UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleLightContent;}
+-(void)viewWillDisappear:(BOOL)animated{
+    [super viewWillDisappear:animated];
+    [_orbitRing removeAllAnimations];
+}
 -(void)viewDidLoad{
     [super viewDidLoad];
     if (FFKernelExploitSupported()) {
@@ -1765,325 +1839,823 @@ static void ZENApplyModernButton(UIButton *btn) {
         ZENAddFallingParticles(self.view);
     });
 
-    // ZEN Polished Silver Hero Emblem (brand logo ring)
-    UIView *heroRing = [UIView new]; heroRing.translatesAutoresizingMaskIntoConstraints = NO;
-    heroRing.backgroundColor = [ZENTheme black00];
-    heroRing.layer.cornerRadius = 36;
-    heroRing.layer.borderWidth = 1.6;
-    heroRing.layer.borderColor = [ZENRed colorWithAlphaComponent:0.85].CGColor;
-    heroRing.layer.shadowColor = ZENRed.CGColor;
-    heroRing.layer.shadowRadius = 10;
-    heroRing.layer.shadowOpacity = 0.18;
-    heroRing.layer.shadowOffset = CGSizeZero;
-    [self.view addSubview:heroRing];
+    // ── Hero emblem: ZEN mark inside a slow silver orbit ring ──
+    _heroRing = [UIView new];
+    _heroRing.translatesAutoresizingMaskIntoConstraints = NO;
+    _heroRing.backgroundColor = [ZENTheme black00];
+    _heroRing.layer.cornerRadius = 30;
+    _heroRing.layer.borderWidth = 1.0;
+    _heroRing.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
+    _heroRing.layer.shadowColor = [ZENTheme silver].CGColor;
+    _heroRing.layer.shadowRadius = 22;
+    _heroRing.layer.shadowOpacity = 0.35;
+    _heroRing.layer.shadowOffset = CGSizeZero;
+    [self.view addSubview:_heroRing];
 
-    UIImageView *heroImg = [UIImageView new]; heroImg.translatesAutoresizingMaskIntoConstraints = NO;
-    heroImg.contentMode = UIViewContentModeScaleAspectFill;
-    heroImg.layer.cornerRadius = 28; heroImg.layer.masksToBounds = YES;
-    heroImg.image = ZENLogoImage() ?: [UIImage systemImageNamed:@"crown.fill"];
-    heroImg.tintColor = ZENRed;
-    [heroRing addSubview:heroImg];
+    _heroImg = [UIImageView new];
+    _heroImg.translatesAutoresizingMaskIntoConstraints = NO;
+    _heroImg.contentMode = UIViewContentModeScaleAspectFill;
+    _heroImg.layer.cornerRadius = 24;
+    _heroImg.layer.masksToBounds = YES;
+    _heroImg.image = ZENLogoImage() ?: [UIImage systemImageNamed:@"lock.shield.fill"];
+    _heroImg.tintColor = [ZENTheme silver];
+    [_heroRing addSubview:_heroImg];
 
-    // Polished Silver Glass Brand Banner for ZEN
-    UIView*badge=ZENGlassView(18);badge.translatesAutoresizingMaskIntoConstraints=NO;
-    badge.backgroundColor=[ZENTheme black12];
-    badge.layer.cornerRadius=18;badge.layer.borderColor=[ZENRed colorWithAlphaComponent:0.28].CGColor;
-    badge.layer.borderWidth=1.2;
-    badge.layer.shadowColor = ZENRed.CGColor; badge.layer.shadowRadius = 14; badge.layer.shadowOpacity = 0.40; badge.layer.shadowOffset = CGSizeZero;
-    [self.view addSubview:badge];
-    
-    UILabel*badgeLbl=[UILabel new];badgeLbl.translatesAutoresizingMaskIntoConstraints=NO;
-    NSMutableAttributedString*badgeAtt=[[NSMutableAttributedString alloc]initWithString:@"ZEN"];
-    [badgeAtt addAttribute:NSForegroundColorAttributeName value:[ZENTheme silverHi] range:NSMakeRange(0, badgeAtt.length)];
-    [badgeAtt addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:18 weight:UIFontWeightBlack] range:NSMakeRange(0, badgeAtt.length)];
-    [badgeAtt addAttribute:NSKernAttributeName value:@2.8 range:NSMakeRange(0, badgeAtt.length)];
-    badgeLbl.attributedText=badgeAtt;
-    badgeLbl.textAlignment=NSTextAlignmentCenter;
-    badgeLbl.layer.shadowColor = ZENRed.CGColor;
-    badgeLbl.layer.shadowRadius = 8;
-    badgeLbl.layer.shadowOpacity = 0.85;
-    badgeLbl.layer.shadowOffset = CGSizeZero;
-    [badge addSubview:badgeLbl];
-    
-    UILabel*devInfo=[UILabel new];devInfo.translatesAutoresizingMaskIntoConstraints=NO;
-    devInfo.text=@"SECURE ACCESS GATE  •  HWID PROTECTED";
-    devInfo.font=[UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightBold];
-    devInfo.textColor=ZENRed;
-    devInfo.textAlignment=NSTextAlignmentCenter;
-    [self.view addSubview:devInfo];
-    
-    // Dark Glass Login Card
-    _card = [UIView new];_card.translatesAutoresizingMaskIntoConstraints=NO;
+    UIView *orbitHost = [UIView new];
+    orbitHost.translatesAutoresizingMaskIntoConstraints = NO;
+    orbitHost.userInteractionEnabled = NO;
+    [self.view addSubview:orbitHost];
+
+    UIBezierPath *orbitPath = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 92, 92)];
+    _orbitRing = [CAShapeLayer layer];
+    _orbitRing.path = orbitPath.CGPath;
+    _orbitRing.fillColor = UIColor.clearColor.CGColor;
+    _orbitRing.strokeColor = [ZENTheme silver colorWithAlphaComponent:0.85].CGColor;
+    _orbitRing.lineWidth = 1.5;
+    _orbitRing.lineCap = kCALineCapRound;
+    _orbitRing.strokeStart = 0.06;
+    _orbitRing.strokeEnd = 0.32;
+    _orbitRing.frame = CGRectMake(0, 0, 92, 92);
+    [orbitHost.layer addSublayer:_orbitRing];
+    CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+    spin.fromValue = @0;
+    spin.toValue = @(M_PI * 2);
+    spin.duration = 3.2;
+    spin.repeatCount = HUGE_VALF;
+    [_orbitRing addAnimation:spin forKey:@"zen_orbit"];
+
+    // ── Header ──
+    UILabel *title = [UILabel new];
+    title.translatesAutoresizingMaskIntoConstraints = NO;
+    title.text = @"ZEN";
+    title.font = [UIFont systemFontOfSize:26 weight:UIFontWeightHeavy];
+    title.textColor = [ZENTheme silverHi];
+    title.textAlignment = NSTextAlignmentCenter;
+    [ZENTheme applyGlowToLabel:title color:[ZENTheme silver] radius:10];
+    [self.view addSubview:title];
+
+    UILabel *subtitle = [UILabel new];
+    subtitle.translatesAutoresizingMaskIntoConstraints = NO;
+    subtitle.text = @"Enter your license key to continue";
+    subtitle.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+    subtitle.textColor = [ZENTheme silverMute];
+    subtitle.textAlignment = NSTextAlignmentCenter;
+    [self.view addSubview:subtitle];
+
+    // ── Silver glass license card ──
+    _card = [UIView new];
+    _card.translatesAutoresizingMaskIntoConstraints = NO;
     _card.backgroundColor = [ZENTheme black12];
-    _card.layer.cornerRadius = 22;
-    _card.layer.borderColor = [ZENRed colorWithAlphaComponent:0.28].CGColor;
-    _card.layer.borderWidth = 1.2;
+    _card.layer.cornerRadius = 24;
+    _card.layer.borderWidth = 1.0;
+    _card.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
     _card.layer.shadowColor = [ZENTheme silver].CGColor;
-    _card.layer.shadowOffset = CGSizeMake(0, 10);
-    _card.layer.shadowRadius = 14;
-    _card.layer.shadowOpacity = 0.30;
+    _card.layer.shadowOffset = CGSizeMake(0, 12);
+    _card.layer.shadowRadius = 22;
+    _card.layer.shadowOpacity = 0.22;
     [self.view addSubview:_card];
 
-    UIView *cardTopLine = [UIView new]; cardTopLine.translatesAutoresizingMaskIntoConstraints = NO;
-    cardTopLine.backgroundColor = ZENRed;
-    cardTopLine.layer.cornerRadius = 1.5;
-    [_card addSubview:cardTopLine];
+    UILabel *cap = [UILabel new];
+    cap.translatesAutoresizingMaskIntoConstraints = NO;
+    cap.text = @"LICENSE KEY";
+    cap.font = [UIFont systemFontOfSize:10 weight:UIFontWeightHeavy];
+    cap.textColor = [ZENTheme silverMute];
+    [_card addSubview:cap];
 
-    [NSLayoutConstraint activateConstraints:@[
-        [heroRing.bottomAnchor constraintEqualToAnchor:badge.topAnchor constant:-12],
-        [heroRing.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [heroRing.widthAnchor constraintEqualToConstant:72],
-        [heroRing.heightAnchor constraintEqualToConstant:72],
-        [heroImg.centerXAnchor constraintEqualToAnchor:heroRing.centerXAnchor],
-        [heroImg.centerYAnchor constraintEqualToAnchor:heroRing.centerYAnchor],
-        [heroImg.widthAnchor constraintEqualToConstant:56],
-        [heroImg.heightAnchor constraintEqualToConstant:56],
-        [cardTopLine.topAnchor constraintEqualToAnchor:_card.topAnchor constant:1],
-        [cardTopLine.centerXAnchor constraintEqualToAnchor:_card.centerXAnchor],
-        [cardTopLine.widthAnchor constraintEqualToConstant:90],
-        [cardTopLine.heightAnchor constraintEqualToConstant:2.5],
-    ]];
-    
-    UILabel*lbl=[UILabel new];lbl.translatesAutoresizingMaskIntoConstraints=NO;
-    lbl.text=@"ENTER LICENSE KEY";lbl.font=[UIFont monospacedSystemFontOfSize:10.5 weight:UIFontWeightBold];
-    lbl.textColor=ZENRed;[_card addSubview:lbl];
-    
-    NSString *hwid = ZENGetHWID();
-    UILabel*hwidLbl=[UILabel new];hwidLbl.translatesAutoresizingMaskIntoConstraints=NO;
-    hwidLbl.text=[NSString stringWithFormat:@"HWID: %@...", [hwid substringToIndex:MIN(10, hwid.length)].uppercaseString];
-    hwidLbl.font=[UIFont monospacedSystemFontOfSize:9 weight:UIFontWeightBold];
-    hwidLbl.textColor=[ZENTheme silverMute];[_card addSubview:hwidLbl];
-    
-    UIView*inBox=[UIView new];inBox.translatesAutoresizingMaskIntoConstraints=NO;
-    inBox.backgroundColor=[ZENTheme black08];
-    inBox.layer.cornerRadius=12;inBox.layer.borderWidth=1.0;
-    inBox.layer.borderColor=[ZENRed colorWithAlphaComponent:0.24].CGColor;
+    UIImageView *lockIc = [UIImageView new];
+    lockIc.translatesAutoresizingMaskIntoConstraints = NO;
+    lockIc.image = [UIImage systemImageNamed:@"lock.fill"];
+    lockIc.tintColor = [ZENTheme silverMute];
+    lockIc.contentMode = UIViewContentModeScaleAspectFit;
+    [_card addSubview:lockIc];
+
+    UILabel *secLbl = [UILabel new];
+    secLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    secLbl.text = @"ENCRYPTED";
+    secLbl.font = [UIFont monospacedSystemFontOfSize:8.5 weight:UIFontWeightBold];
+    secLbl.textColor = [ZENTheme silverMute];
+    [_card addSubview:secLbl];
+
+    UIView *inBox = [UIView new];
+    inBox.translatesAutoresizingMaskIntoConstraints = NO;
+    inBox.backgroundColor = [ZENTheme black08];
+    inBox.layer.cornerRadius = 14;
+    inBox.layer.borderWidth = 1.0;
+    inBox.layer.borderColor = [ZENTheme hairline].CGColor;
     [_card addSubview:inBox];
-    
-    _f=[UITextField new];_f.translatesAutoresizingMaskIntoConstraints=NO;
-    _f.textColor=[ZENTheme silverHi];_f.textAlignment=NSTextAlignmentLeft;
-    _f.font=[UIFont monospacedSystemFontOfSize:13.5 weight:UIFontWeightBold];
-    _f.autocorrectionType=UITextAutocorrectionTypeNo;
-    _f.autocapitalizationType=UITextAutocapitalizationTypeNone;
-    _f.keyboardAppearance=UIKeyboardAppearanceDark;_f.returnKeyType=UIReturnKeyDone;_f.delegate=self;
-    _f.attributedPlaceholder=[[NSAttributedString alloc]initWithString:@"XX-XXXX-XXXX"
-        attributes:@{NSForegroundColorAttributeName:[ZENTheme silverMute],
-                     NSFontAttributeName:[UIFont monospacedSystemFontOfSize:12.5 weight:UIFontWeightMedium]}];
-    
-    NSString *savedKey = [[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey];
-    if(savedKey.length) {
-        _f.text = savedKey;
-    }
-    [inBox addSubview:_f];
-    
-    UIButton *copyKeyBtn=[UIButton buttonWithType:UIButtonTypeSystem];
-    copyKeyBtn.translatesAutoresizingMaskIntoConstraints=NO; [copyKeyBtn setTitle:@"COPY" forState:0]; [copyKeyBtn setTitleColor:ZENRed forState:0];
-    copyKeyBtn.titleLabel.font=[UIFont monospacedSystemFontOfSize:10.5 weight:UIFontWeightBold]; copyKeyBtn.backgroundColor=[ZENRed colorWithAlphaComponent:.08]; copyKeyBtn.layer.cornerRadius=8;
-    [copyKeyBtn addTarget:self action:@selector(copyKey) forControlEvents:UIControlEventTouchUpInside]; [inBox addSubview:copyKeyBtn];
 
-    UIButton*pasteBtn=[UIButton buttonWithType:UIButtonTypeSystem];pasteBtn.translatesAutoresizingMaskIntoConstraints=NO;
+    UIImageView *keyIc = [UIImageView new];
+    keyIc.translatesAutoresizingMaskIntoConstraints = NO;
+    keyIc.image = [UIImage systemImageNamed:@"key.fill"];
+    keyIc.tintColor = [ZENTheme silverMute];
+    keyIc.contentMode = UIViewContentModeScaleAspectFit;
+    [inBox addSubview:keyIc];
+
+    _f = [UITextField new];
+    _f.translatesAutoresizingMaskIntoConstraints = NO;
+    _f.textColor = [ZENTheme silverHi];
+    _f.textAlignment = NSTextAlignmentLeft;
+    _f.font = [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightSemibold];
+    _f.autocorrectionType = UITextAutocorrectionTypeNo;
+    _f.autocapitalizationType = UITextAutocapitalizationTypeAllCharacters;
+    _f.spellCheckingType = UITextSpellCheckingTypeNo;
+    _f.keyboardAppearance = UIKeyboardAppearanceDark;
+    _f.returnKeyType = UIReturnKeyDone;
+    _f.delegate = self;
+    _f.attributedPlaceholder = [[NSAttributedString alloc] initWithString:@"ZEN-XXXX-XXXX-XXXX"
+        attributes:@{NSForegroundColorAttributeName:[ZENTheme silverMute],
+                     NSFontAttributeName:[UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightMedium]}];
+    NSString *savedKey = [[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey];
+    if (savedKey.length) _f.text = savedKey;
+    [inBox addSubview:_f];
+
+    UIButton *pasteBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    pasteBtn.translatesAutoresizingMaskIntoConstraints = NO;
     [pasteBtn setTitle:@"PASTE" forState:0];
-    [pasteBtn setTitleColor:ZENRed forState:0];
-    pasteBtn.titleLabel.font=[UIFont monospacedSystemFontOfSize:10.5 weight:UIFontWeightBold];
-    pasteBtn.backgroundColor=[ZENRed colorWithAlphaComponent:0.08];
-    pasteBtn.layer.cornerRadius=8;
+    [pasteBtn setTitleColor:[ZENTheme silver] forState:0];
+    pasteBtn.titleLabel.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightBold];
+    pasteBtn.backgroundColor = [ZENTheme glassFillHi];
+    pasteBtn.layer.cornerRadius = 10;
+    pasteBtn.layer.borderWidth = 1;
+    pasteBtn.layer.borderColor = [ZENTheme hairline].CGColor;
     [pasteBtn addTarget:self action:@selector(pasteKey) forControlEvents:UIControlEventTouchUpInside];
     [inBox addSubview:pasteBtn];
-    
-    _btn=[UIButton buttonWithType:UIButtonTypeSystem];_btn.translatesAutoresizingMaskIntoConstraints=NO;
-    NSMutableAttributedString *btnTitle = [[NSMutableAttributedString alloc] initWithString:@"AUTHENTICATE & ENTER"];
-    [btnTitle addAttribute:NSForegroundColorAttributeName value:[ZENTheme black05] range:NSMakeRange(0, btnTitle.length)];
-    [btnTitle addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:14.5 weight:UIFontWeightHeavy] range:NSMakeRange(0, btnTitle.length)];
-    [btnTitle addAttribute:NSKernAttributeName value:@1.2 range:NSMakeRange(0, btnTitle.length)];
+
+    _btn = [UIButton buttonWithType:UIButtonTypeSystem];
+    _btn.translatesAutoresizingMaskIntoConstraints = NO;
+    NSMutableAttributedString *btnTitle = [[NSMutableAttributedString alloc] initWithString:@"VERIFY & CONTINUE"];
+    [btnTitle addAttribute:NSForegroundColorAttributeName value:[ZENTheme onSilverButton] range:NSMakeRange(0, btnTitle.length)];
+    [btnTitle addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:14 weight:UIFontWeightHeavy] range:NSMakeRange(0, btnTitle.length)];
+    [btnTitle addAttribute:NSKernAttributeName value:@1.0 range:NSMakeRange(0, btnTitle.length)];
     [_btn setAttributedTitle:btnTitle forState:UIControlStateNormal];
-    _btn.backgroundColor=ZENRed;_btn.layer.cornerRadius=16;
     [_btn addTarget:self action:@selector(btnTouchDown) forControlEvents:UIControlEventTouchDown];
     [_btn addTarget:self action:@selector(btnTouchUp) forControlEvents:UIControlEventTouchUpInside|UIControlEventTouchUpOutside|UIControlEventTouchCancel];
     [_btn addTarget:self action:@selector(activate) forControlEvents:UIControlEventTouchUpInside];
     [_card addSubview:_btn];
     ZENApplyModernButton(_btn);
-    // Keep ENTER in the exact center of the visible screen area above the keyboard.
-    UILayoutGuide *visibleGuide=[[UILayoutGuide alloc]init];
+
+    _sp = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+    _sp.translatesAutoresizingMaskIntoConstraints = NO;
+    _sp.color = [ZENTheme onSilverButton];
+    _sp.hidesWhenStopped = YES;
+    _sp.userInteractionEnabled = NO;
+    [_card addSubview:_sp];
+
+    // Visible area above the keyboard keeps the card centered while typing.
+    UILayoutGuide *visibleGuide = [[UILayoutGuide alloc] init];
     [self.view addLayoutGuide:visibleGuide];
+
+    _msg = [UILabel new];
+    _msg.translatesAutoresizingMaskIntoConstraints = NO;
+    _msg.textAlignment = NSTextAlignmentCenter;
+    _msg.font = [UIFont monospacedSystemFontOfSize:10.5 weight:UIFontWeightBold];
+    _msg.numberOfLines = 2;
+    _msg.textColor = [ZENTheme silverMute];
+    [self.view addSubview:_msg];
+
+    UILabel *foot = [UILabel new];
+    foot.translatesAutoresizingMaskIntoConstraints = NO;
+    foot.text = @"PROTECTED BY ZEN SECURITY  ·  HWID LINKED";
+    foot.font = [UIFont monospacedSystemFontOfSize:8.5 weight:UIFontWeightBold];
+    foot.textColor = [ZENTheme silverMute];
+    foot.textAlignment = NSTextAlignmentCenter;
+    [self.view addSubview:foot];
+
     [NSLayoutConstraint activateConstraints:@[
         [visibleGuide.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
-        [visibleGuide.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-12],
+        [visibleGuide.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-8],
         [visibleGuide.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [visibleGuide.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor]
-    ]];
-    
-    _msg=[UILabel new];_msg.translatesAutoresizingMaskIntoConstraints=NO;
-    _msg.textAlignment=NSTextAlignmentCenter;_msg.font=[UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightBold];
-    _msg.numberOfLines=2;[self.view addSubview:_msg];
-    
-    _sp=[[UIActivityIndicatorView alloc]initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-    _sp.translatesAutoresizingMaskIntoConstraints=NO;_sp.color=ZENRed;_sp.hidesWhenStopped=YES;[self.view addSubview:_sp];
-    
-    UILabel*foot=[UILabel new];foot.translatesAutoresizingMaskIntoConstraints=NO;
-    foot.text=@"STATUS: ENCRYPTED  •  TLS-AES256  •  1-DEVICE SECURE";
-    foot.font=[UIFont monospacedSystemFontOfSize:8.5 weight:UIFontWeightBold];
-    foot.textColor=[ZENTheme silverMute];foot.textAlignment=NSTextAlignmentCenter;
-    
-    UIView*footBadge=ZENGlassView(14);footBadge.translatesAutoresizingMaskIntoConstraints=NO;
-    footBadge.backgroundColor=[ZENTheme black12];
-    footBadge.layer.cornerRadius=14;footBadge.layer.borderColor=[ZENRed colorWithAlphaComponent:0.24].CGColor;
-    footBadge.layer.borderWidth=0.8;
-    [footBadge addSubview:foot];
-    [self.view addSubview:footBadge];
-    
-    [NSLayoutConstraint activateConstraints:@[
-        [_card.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:22],
-        [_card.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-22],
-        [_card.centerYAnchor constraintEqualToAnchor:visibleGuide.centerYAnchor],
-        
-        [devInfo.bottomAnchor constraintEqualToAnchor:_card.topAnchor constant:-14],
-        [devInfo.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        
-        [badge.bottomAnchor constraintEqualToAnchor:devInfo.topAnchor constant:-10],
-        [badge.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        
-        [badgeLbl.topAnchor constraintEqualToAnchor:badge.topAnchor constant:7],
-        [badgeLbl.bottomAnchor constraintEqualToAnchor:badge.bottomAnchor constant:-7],
-        [badgeLbl.leadingAnchor constraintEqualToAnchor:badge.leadingAnchor constant:22],
-        [badgeLbl.trailingAnchor constraintEqualToAnchor:badge.trailingAnchor constant:-22],
-        
-        [lbl.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:16],
-        [lbl.topAnchor constraintEqualToAnchor:_card.topAnchor constant:15],
-        [hwidLbl.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-16],
-        [hwidLbl.centerYAnchor constraintEqualToAnchor:lbl.centerYAnchor],
-        
-        [inBox.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:12],
-        [inBox.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-12],
-        [inBox.topAnchor constraintEqualToAnchor:lbl.bottomAnchor constant:12],
-        [inBox.heightAnchor constraintEqualToConstant:46],
-        
-        [_f.leadingAnchor constraintEqualToAnchor:inBox.leadingAnchor constant:14],
-        [_f.trailingAnchor constraintEqualToAnchor:copyKeyBtn.leadingAnchor constant:-6],
+        [visibleGuide.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+
+        [_heroRing.topAnchor constraintEqualToAnchor:visibleGuide.topAnchor constant:8],
+        [_heroRing.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [_heroRing.widthAnchor constraintEqualToConstant:60],
+        [_heroRing.heightAnchor constraintEqualToConstant:60],
+        [_heroImg.centerXAnchor constraintEqualToAnchor:_heroRing.centerXAnchor],
+        [_heroImg.centerYAnchor constraintEqualToAnchor:_heroRing.centerYAnchor],
+        [_heroImg.widthAnchor constraintEqualToConstant:48],
+        [_heroImg.heightAnchor constraintEqualToConstant:48],
+
+        [orbitHost.centerXAnchor constraintEqualToAnchor:_heroRing.centerXAnchor],
+        [orbitHost.centerYAnchor constraintEqualToAnchor:_heroRing.centerYAnchor],
+        [orbitHost.widthAnchor constraintEqualToConstant:92],
+        [orbitHost.heightAnchor constraintEqualToConstant:92],
+
+        [title.topAnchor constraintEqualToAnchor:orbitHost.bottomAnchor constant:2],
+        [title.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+
+        [subtitle.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:4],
+        [subtitle.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:24],
+        [subtitle.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-24],
+
+        [_card.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:20],
+        [_card.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-20],
+        [_card.centerYAnchor constraintEqualToAnchor:visibleGuide.centerYAnchor constant:16],
+
+        [cap.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:18],
+        [cap.topAnchor constraintEqualToAnchor:_card.topAnchor constant:18],
+        [secLbl.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-18],
+        [secLbl.centerYAnchor constraintEqualToAnchor:cap.centerYAnchor],
+        [lockIc.trailingAnchor constraintEqualToAnchor:secLbl.leadingAnchor constant:-5],
+        [lockIc.centerYAnchor constraintEqualToAnchor:secLbl.centerYAnchor],
+        [lockIc.widthAnchor constraintEqualToConstant:10],
+        [lockIc.heightAnchor constraintEqualToConstant:10],
+
+        [inBox.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:14],
+        [inBox.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-14],
+        [inBox.topAnchor constraintEqualToAnchor:cap.bottomAnchor constant:12],
+        [inBox.heightAnchor constraintEqualToConstant:54],
+
+        [keyIc.leadingAnchor constraintEqualToAnchor:inBox.leadingAnchor constant:14],
+        [keyIc.centerYAnchor constraintEqualToAnchor:inBox.centerYAnchor],
+        [keyIc.widthAnchor constraintEqualToConstant:16],
+        [keyIc.heightAnchor constraintEqualToConstant:16],
+
+        [_f.leadingAnchor constraintEqualToAnchor:keyIc.trailingAnchor constant:10],
+        [_f.trailingAnchor constraintEqualToAnchor:pasteBtn.leadingAnchor constant:-8],
         [_f.topAnchor constraintEqualToAnchor:inBox.topAnchor],
         [_f.bottomAnchor constraintEqualToAnchor:inBox.bottomAnchor],
-        
-        [copyKeyBtn.trailingAnchor constraintEqualToAnchor:inBox.trailingAnchor constant:-6],
-        [copyKeyBtn.centerYAnchor constraintEqualToAnchor:inBox.centerYAnchor],
-        [copyKeyBtn.widthAnchor constraintEqualToConstant:54],
-        [pasteBtn.trailingAnchor constraintEqualToAnchor:copyKeyBtn.leadingAnchor constant:-6],
+
+        [pasteBtn.trailingAnchor constraintEqualToAnchor:inBox.trailingAnchor constant:-8],
         [pasteBtn.centerYAnchor constraintEqualToAnchor:inBox.centerYAnchor],
-        [pasteBtn.widthAnchor constraintEqualToConstant:54],
-        [pasteBtn.heightAnchor constraintEqualToConstant:32],
-        
-        [_btn.topAnchor constraintEqualToAnchor:inBox.bottomAnchor constant:14],
-        [_btn.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:12],
-        [_btn.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-12],
-        [_btn.heightAnchor constraintEqualToConstant:50],
-        [_btn.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-14],
-        
-        [_msg.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [_msg.topAnchor constraintEqualToAnchor:_card.bottomAnchor constant:6],
+        [pasteBtn.widthAnchor constraintEqualToConstant:62],
+        [pasteBtn.heightAnchor constraintEqualToConstant:34],
+
+        [_btn.topAnchor constraintEqualToAnchor:inBox.bottomAnchor constant:16],
+        [_btn.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:14],
+        [_btn.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-14],
+        [_btn.heightAnchor constraintEqualToConstant:52],
+        [_btn.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-16],
+
+        [_sp.trailingAnchor constraintEqualToAnchor:_btn.trailingAnchor constant:-18],
+        [_sp.centerYAnchor constraintEqualToAnchor:_btn.centerYAnchor],
+
+        [_msg.topAnchor constraintEqualToAnchor:_card.bottomAnchor constant:12],
         [_msg.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor],
         [_msg.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor],
-        
-        [_sp.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [_sp.centerYAnchor constraintEqualToAnchor:_btn.centerYAnchor],
-        
-        [footBadge.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [footBadge.topAnchor constraintEqualToAnchor:_msg.bottomAnchor constant:12],
-        
-        [foot.topAnchor constraintEqualToAnchor:footBadge.topAnchor constant:7],
-        [foot.bottomAnchor constraintEqualToAnchor:footBadge.bottomAnchor constant:-7],
-        [foot.leadingAnchor constraintEqualToAnchor:footBadge.leadingAnchor constant:16],
-        [foot.trailingAnchor constraintEqualToAnchor:footBadge.trailingAnchor constant:-16],
-    ]];    NSString *autoKey=[[NSUserDefaults standardUserDefaults]stringForKey:kSavedKey];
-    if(autoKey.length){_f.text=autoKey;_btn.enabled=NO;_msg.text=@"> Restoring saved key...";_msg.textColor=ZENRed;dispatch_after(dispatch_time(DISPATCH_TIME_NOW,350*NSEC_PER_MSEC),dispatch_get_main_queue(),^{[self activate];});}
+        [_msg.bottomAnchor constraintLessThanOrEqualToAnchor:foot.topAnchor constant:-8],
 
+        [foot.bottomAnchor constraintEqualToAnchor:visibleGuide.bottomAnchor constant:-8],
+        [foot.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
+        [foot.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
+    ]];
+
+    NSString *autoKey = [[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey];
+    if (autoKey.length) {
+        _f.text = autoKey;
+        [self setFormBusy:YES];
+        _msg.text = @"Restoring saved key…";
+        _msg.textColor = [ZENTheme silverMute];
+        __weak ZENAuthVC *wa = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            [wa activate];
+        });
+    }
+}
+-(void)setFormBusy:(BOOL)busy {
+    _busy = busy;
+    _btn.enabled = !busy;
+    _btn.alpha = busy ? 0.72 : 1.0;
+    _f.enabled = !busy;
+    if (busy) [_sp startAnimating];
+    else [_sp stopAnimating];
 }
 -(void)btnTouchDown{
-    [UIView animateWithDuration:0.15 animations:^{
-        self->_btn.transform = CGAffineTransformMakeScale(0.96, 0.96);
+    if (_busy) return;
+    [UIView animateWithDuration:0.12 animations:^{
+        self->_btn.transform = CGAffineTransformMakeScale(0.97, 0.97);
     }];
 }
 -(void)btnTouchUp{
-    [UIView animateWithDuration:0.25 delay:0 usingSpringWithDamping:0.6 initialSpringVelocity:0.5 options:0 animations:^{
+    [UIView animateWithDuration:0.3 delay:0 usingSpringWithDamping:0.62 initialSpringVelocity:0.5 options:0 animations:^{
         self->_btn.transform = CGAffineTransformIdentity;
     } completion:nil];
 }
 -(void)shakeCard{
     AudioServicesPlaySystemSound(1521);
+    UINotificationFeedbackGenerator *h = [UINotificationFeedbackGenerator new];
+    [h notificationOccurred:UINotificationFeedbackTypeError];
     CAKeyframeAnimation *shake = [CAKeyframeAnimation animationWithKeyPath:@"position.x"];
-    shake.values = @[@(0), @(-12), @(12), @(-8), @(8), @(-4), @(4), @(0)];
+    shake.values = @[@(0), @(-10), @(10), @(-7), @(7), @(-3), @(3), @(0)];
     shake.keyTimes = @[@0, @0.15, @0.3, @0.45, @0.6, @0.75, @0.9, @1];
     shake.duration = 0.45;
     shake.additive = YES;
     [_card.layer addAnimation:shake forKey:@"card_shake"];
 }
--(void)copyKey{NSString*k=_f.text?:@"";if(k.length){UIPasteboard.generalPasteboard.string=k;_msg.text=@"> Key copied";_msg.textColor=ZENRed;}}
--(void)activateFromKeyboard{[_f resignFirstResponder];[self activate];}
--(BOOL)textFieldShouldReturn:(UITextField*)textField{[self activateFromKeyboard];return YES;}
+-(void)setStatusMessage:(NSString*)text color:(UIColor*)color {
+    _msg.text = text ?: @"";
+    _msg.textColor = color ?: [ZENTheme silverMute];
+}
+-(void)activateFromKeyboard{
+    [_f resignFirstResponder];
+    [self activate];
+}
+-(BOOL)textFieldShouldReturn:(UITextField*)textField{
+    [self activateFromKeyboard];
+    return YES;
+}
 -(void)pasteKey{
-    NSString*pb=[UIPasteboard generalPasteboard].string;
-    if(pb.length){
-        _f.text=[pb stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    }
+    NSString *pb = [UIPasteboard generalPasteboard].string;
+    if (!pb.length) return;
+    _f.text = [pb stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [h impactOccurred];
+    [self setStatusMessage:@"Key pasted — tap VERIFY & CONTINUE" color:[ZENTheme silverMute]];
+}
+// Compact premium Access Granted toast: ZEN icon + animated ring + short message.
+-(void)showAccessGrantedToastWithCompletion:(void(^)(void))completion {
+    if (_toastShown) return;
+    _toastShown = YES;
+    UINotificationFeedbackGenerator *h = [UINotificationFeedbackGenerator new];
+    [h notificationOccurred:UINotificationFeedbackTypeSuccess];
+
+    UIView *toast = [UIView new];
+    toast.translatesAutoresizingMaskIntoConstraints = NO;
+    toast.backgroundColor = [ZENTheme black12];
+    toast.layer.cornerRadius = 25;
+    toast.layer.borderWidth = 1.0;
+    toast.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
+    toast.layer.shadowColor = [ZENTheme silver].CGColor;
+    toast.layer.shadowOpacity = 0.40;
+    toast.layer.shadowRadius = 20;
+    toast.layer.shadowOffset = CGSizeZero;
+    toast.alpha = 0;
+    toast.transform = CGAffineTransformMakeScale(0.9, 0.9);
+    [self.view addSubview:toast];
+
+    UIView *badge = [UIView new];
+    badge.translatesAutoresizingMaskIntoConstraints = NO;
+    badge.backgroundColor = [ZENTheme black00];
+    badge.layer.cornerRadius = 15;
+    badge.layer.borderWidth = 1.0;
+    badge.layer.borderColor = [ZENTheme silver colorWithAlphaComponent:0.55].CGColor;
+    [toast addSubview:badge];
+
+    UIImageView *logo = [UIImageView new];
+    logo.translatesAutoresizingMaskIntoConstraints = NO;
+    logo.contentMode = UIViewContentModeScaleAspectFill;
+    logo.layer.cornerRadius = 10;
+    logo.layer.masksToBounds = YES;
+    logo.image = ZENLogoImage() ?: [UIImage systemImageNamed:@"checkmark"];
+    [badge addSubview:logo];
+
+    CAShapeLayer *ring = [CAShapeLayer layer];
+    ring.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 36, 36)].CGPath;
+    ring.fillColor = UIColor.clearColor.CGColor;
+    ring.strokeColor = [ZENTheme silver colorWithAlphaComponent:0.85].CGColor;
+    ring.lineWidth = 1.4;
+    ring.lineCap = kCALineCapRound;
+    ring.strokeStart = 0.05;
+    ring.strokeEnd = 0.30;
+    ring.frame = CGRectMake(0, 0, 36, 36);
+    [badge.layer addSublayer:ring];
+    CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+    spin.fromValue = @0;
+    spin.toValue = @(M_PI * 2);
+    spin.duration = 1.5;
+    spin.repeatCount = HUGE_VALF;
+    [ring addAnimation:spin forKey:@"zen_toast_orbit"];
+
+    UILabel *lbl = [UILabel new];
+    lbl.translatesAutoresizingMaskIntoConstraints = NO;
+    lbl.text = @"Access Granted";
+    lbl.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
+    lbl.textColor = [ZENTheme silverHi];
+    [toast addSubview:lbl];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [toast.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [toast.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor constant:-40],
+        [toast.heightAnchor constraintEqualToConstant:50],
+        [badge.leadingAnchor constraintEqualToAnchor:toast.leadingAnchor constant:10],
+        [badge.centerYAnchor constraintEqualToAnchor:toast.centerYAnchor],
+        [badge.widthAnchor constraintEqualToConstant:30],
+        [badge.heightAnchor constraintEqualToConstant:30],
+        [logo.centerXAnchor constraintEqualToAnchor:badge.centerXAnchor],
+        [logo.centerYAnchor constraintEqualToAnchor:badge.centerYAnchor],
+        [logo.widthAnchor constraintEqualToConstant:20],
+        [logo.heightAnchor constraintEqualToConstant:20],
+        [lbl.leadingAnchor constraintEqualToAnchor:badge.trailingAnchor constant:10],
+        [lbl.trailingAnchor constraintEqualToAnchor:toast.trailingAnchor constant:-16],
+        [lbl.centerYAnchor constraintEqualToAnchor:toast.centerYAnchor],
+    ]];
+
+    [UIView animateWithDuration:0.34 delay:0 usingSpringWithDamping:0.72 initialSpringVelocity:0.6 options:0 animations:^{
+        toast.alpha = 1;
+        toast.transform = CGAffineTransformIdentity;
+    } completion:^(BOOL finished) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.85 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [UIView animateWithDuration:0.22 animations:^{
+                toast.alpha = 0;
+                toast.transform = CGAffineTransformMakeScale(0.96, 0.96);
+            } completion:^(BOOL f2) {
+                [toast removeFromSuperview];
+                if (completion) completion();
+            }];
+        });
+    }];
 }
 -(void)activate{
-    NSString*key=[_f.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    if(!key.length){
+    if (_busy) return;
+    NSString *rawKey = _f.text ?: @"";
+    NSString *key = [rawKey stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!key.length) {
         [self shakeCard];
-        _msg.text=@"> Error: Enter license key";_msg.textColor=[ZENTheme warning];return;
+        [self setStatusMessage:@"Enter your license key" color:[ZENTheme danger]];
+        return;
     }
-    
-    BOOL isRemember = YES;
+    NSString *hwid = ZENGetHWID();
+    [self setFormBusy:YES];
+    [self setStatusMessage:@"Verifying license…" color:[ZENTheme silverMute]];
 
-    
-    NSString*hwid = ZENGetHWID();
-    [_sp startAnimating];_btn.enabled=NO;_msg.text=@"> Verifying license on auth node...";_msg.textColor=ZENGray;
     NSString *mdlEnc = [ZENDeviceModelName() stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet] ?: @"iPhone";
     NSString *iosEnc = [[UIDevice currentDevice].systemVersion stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet] ?: @"";
-    NSString*url=[NSString stringWithFormat:@"%@/verify?key=%@&device=%@&model=%@&ios=%@",kServerBase,
-        [key stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet], hwid, mdlEnc, iosEnc];
-    NSMutableURLRequest *vReq = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
+    NSString *keyEnc = [key stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLQueryAllowedCharacterSet] ?: @"";
+    NSString *urlStr = [NSString stringWithFormat:@"%@/verify?key=%@&device=%@&model=%@&ios=%@", kServerBase, keyEnc, hwid, mdlEnc, iosEnc];
+    NSMutableURLRequest *vReq = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlStr]];
     [vReq setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
     [vReq setValue:ZENBinaryIntegrityHash() forHTTPHeaderField:@"X-Bin-Hash"];
     [vReq setValue:ZEN_APP_ID forHTTPHeaderField:@"X-App-Id"];
-    [vReq setValue:@"ZENInjectorApp/3.0" forHTTPHeaderField:@"User-Agent"];
-    [[ZENSecureSession()dataTaskWithRequest:vReq completionHandler:^(NSData*d,NSURLResponse*r,NSError*e){
-        dispatch_async(dispatch_get_main_queue(),^{
-            [self->_sp stopAnimating];self->_btn.enabled=YES;
-            if(!d||e){
-                [self shakeCard];
-                self->_msg.text=@"> Server connection failed";self->_msg.textColor=[ZENTheme danger];return;
+    [vReq setValue:@"ZENInjectorApp/3.4" forHTTPHeaderField:@"User-Agent"];
+    vReq.timeoutInterval = 20.0;
+
+    __weak ZENAuthVC *wa = self;
+    [[ZENSecureSession() dataTaskWithRequest:vReq completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong ZENAuthVC *sv = wa;
+            if (!sv) return;
+            [sv setFormBusy:NO];
+            if (!d || e) {
+                [sv shakeCard];
+                [sv setStatusMessage:@"Server unreachable — check connection and try again" color:[ZENTheme danger]];
+                return;
             }
-            NSDictionary*j=[NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
-            if([j[@"valid"]boolValue]){
-                NSString *sTok = [j[@"session_token"] isKindOfClass:NSString.class] ? j[@"session_token"] : @"";
-                NSString *eKey = [j[@"enc_key"] isKindOfClass:NSString.class] ? j[@"enc_key"] : @"";
-                ZENSetSessionCreds([[key stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] uppercaseString], sTok, eKey);
-                [[NSUserDefaults standardUserDefaults]setObject:[[key stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] uppercaseString] forKey:kSavedKey];
-                [[NSUserDefaults standardUserDefaults]setBool:YES forKey:kSaveKeyToggle];
-                [[NSUserDefaults standardUserDefaults]setObject:j[@"created_at"]?:@"N/A" forKey:kKeyCreatedAt];
-                [[NSUserDefaults standardUserDefaults]setObject:j[@"expires_at"]?:@"PERMANENT" forKey:kKeyExpiresAt];
-                NSString *rawTier = [j[@"key_type"] isKindOfClass:NSString.class] ? [j[@"key_type"] lowercaseString]
-                                  : ([j[@"tier"] isKindOfClass:NSString.class] ? [j[@"tier"] lowercaseString] : nil);
-                if (!rawTier.length) {
-                    if ([key containsString:@"ADMIN"]) rawTier = @"admin";
-                    else if ([key containsString:@"FREE"]) rawTier = @"free";
-                    else rawTier = @"premium";
-                }
-                [[NSUserDefaults standardUserDefaults] setObject:rawTier forKey:kKeyTier];
-                [[NSUserDefaults standardUserDefaults]synchronize];
-                
-                self->_msg.text=@"> Access Granted: Verified!";self->_msg.textColor=ZENGreen;ZENPlay(@"Welcome_Baby");
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,600*NSEC_PER_MSEC),dispatch_get_main_queue(),^{if(self.onAuth)self.onAuth();});
-            } else {
-                [self shakeCard];
+            NSDictionary *j = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
+            if (![j isKindOfClass:NSDictionary.class]) {
+                [sv shakeCard];
+                [sv setStatusMessage:@"Unexpected server response" color:[ZENTheme danger]];
+                return;
+            }
+            if (![j[@"valid"] boolValue]) {
+                [sv shakeCard];
                 if ([j[@"device_banned"] boolValue]) {
-                    self->_msg.text = @"> DEVICE PERMANENTLY BANNED";
-                    self->_msg.textColor = [ZENTheme danger];
+                    [sv setStatusMessage:@"DEVICE PERMANENTLY BANNED" color:[ZENTheme danger]];
                     return;
                 }
-                NSString *reason = j[@"reason"] ?: @"Invalid or expired key";
-                self->_msg.text=[NSString stringWithFormat:@"> Access Denied: %@", reason];self->_msg.textColor=[ZENTheme danger];
+                NSString *reason = [j[@"reason"] isKindOfClass:NSString.class] ? j[@"reason"] : @"Invalid or expired key";
+                [sv setStatusMessage:[NSString stringWithFormat:@"Access Denied: %@", reason] color:[ZENTheme danger]];
+                return;
             }
+            NSString *normKey = [key uppercaseString];
+            NSString *sTok = [j[@"session_token"] isKindOfClass:NSString.class] ? j[@"session_token"] : @"";
+            NSString *eKey = [j[@"enc_key"] isKindOfClass:NSString.class] ? j[@"enc_key"] : @"";
+            ZENSetSessionCreds(normKey, sTok, eKey);
+            NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+            [ud setObject:normKey forKey:kSavedKey];
+            [ud setBool:YES forKey:kSaveKeyToggle];
+            [ud setObject:j[@"created_at"] ?: @"N/A" forKey:kKeyCreatedAt];
+            [ud setObject:j[@"expires_at"] ?: @"PERMANENT" forKey:kKeyExpiresAt];
+            NSString *rawTier = [j[@"key_type"] isKindOfClass:NSString.class] ? [j[@"key_type"] lowercaseString]
+                              : ([j[@"tier"] isKindOfClass:NSString.class] ? [j[@"tier"] lowercaseString] : nil);
+            if (!rawTier.length) {
+                if ([key containsString:@"ADMIN"]) rawTier = @"admin";
+                else if ([key containsString:@"FREE"]) rawTier = @"free";
+                else rawTier = @"premium";
+            }
+            [ud setObject:rawTier forKey:kKeyTier];
+            [ud synchronize];
+
+            [sv setStatusMessage:@"Verified" color:[ZENTheme success]];
+            ZENPlay(@"Welcome_Baby");
+            [sv showAccessGrantedToastWithCompletion:^{
+                if (sv.onAuth) sv.onAuth();
+            }];
         });
-    }]resume];
+    }] resume];
+}
+@end
+
+// ── ZENProfileSetupVC — one-time setup right after a key is verified ──
+@interface ZENProfileSetupVC : UIViewController<PHPickerViewControllerDelegate, UITextFieldDelegate>
+@property (copy) void(^onComplete)(void);
+@end
+@implementation ZENProfileSetupVC{
+    UITextField *_nameField;
+    UIImageView *_avatarView;
+    UIButton *_continueBtn;
+    UIButton *_uploadBtn;
+    UILabel *_statusLbl;
+    UIView *_card;
+    UIView *_avatarWrap;
+    NSData *_avatarData;
+    BOOL _finishing;
+}
+-(UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleLightContent;}
+-(void)viewDidLoad{
+    [super viewDidLoad];
+    self.view.backgroundColor = [ZENTheme black05];
+    ZENAddModernBackground(self.view);
+    ZENAddFallingParticles(self.view);
+
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(dismissKeyboard)];
+    tap.cancelsTouchesInView = NO;
+    [self.view addGestureRecognizer:tap];
+
+    UILabel *title = [UILabel new];
+    title.translatesAutoresizingMaskIntoConstraints = NO;
+    title.text = @"Your Profile";
+    title.font = [UIFont systemFontOfSize:25 weight:UIFontWeightHeavy];
+    title.textColor = [ZENTheme silverHi];
+    title.textAlignment = NSTextAlignmentCenter;
+    [ZENTheme applyGlowToLabel:title color:[ZENTheme silver] radius:9];
+    [self.view addSubview:title];
+
+    UILabel *sub = [UILabel new];
+    sub.translatesAutoresizingMaskIntoConstraints = NO;
+    sub.text = @"Set how you appear on ZEN across devices.";
+    sub.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+    sub.textColor = [ZENTheme silverMute];
+    sub.textAlignment = NSTextAlignmentCenter;
+    sub.numberOfLines = 0;
+    [self.view addSubview:sub];
+
+    _card = [UIView new];
+    _card.translatesAutoresizingMaskIntoConstraints = NO;
+    _card.backgroundColor = [ZENTheme black12];
+    _card.layer.cornerRadius = 24;
+    _card.layer.borderWidth = 1.0;
+    _card.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
+    _card.layer.shadowColor = [ZENTheme silver].CGColor;
+    _card.layer.shadowOffset = CGSizeMake(0, 12);
+    _card.layer.shadowRadius = 22;
+    _card.layer.shadowOpacity = 0.22;
+    [self.view addSubview:_card];
+
+    _avatarWrap = [UIView new];
+    _avatarWrap.translatesAutoresizingMaskIntoConstraints = NO;
+    _avatarWrap.backgroundColor = [ZENTheme black00];
+    _avatarWrap.layer.cornerRadius = 49;
+    _avatarWrap.layer.borderWidth = 1.4;
+    _avatarWrap.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
+    _avatarWrap.layer.shadowColor = [ZENTheme silver].CGColor;
+    _avatarWrap.layer.shadowOpacity = 0.25;
+    _avatarWrap.layer.shadowRadius = 14;
+    _avatarWrap.layer.shadowOffset = CGSizeZero;
+    [_card addSubview:_avatarWrap];
+
+    _avatarView = [UIImageView new];
+    _avatarView.translatesAutoresizingMaskIntoConstraints = NO;
+    _avatarView.contentMode = UIViewContentModeScaleAspectFill;
+    _avatarView.layer.cornerRadius = 44;
+    _avatarView.layer.masksToBounds = YES;
+    UIImage *defaultIcon = ZENLogoImage() ?: [UIImage systemImageNamed:@"person.crop.circle.fill"];
+    _avatarView.image = defaultIcon;
+    [_avatarWrap addSubview:_avatarView];
+
+    _uploadBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    _uploadBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [_uploadBtn setTitle:@"UPLOAD ICON" forState:0];
+    [ZENTheme applyGlassSecondaryButton:_uploadBtn radius:12];
+    _uploadBtn.titleLabel.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightBold];
+    [_uploadBtn addTarget:self action:@selector(uploadIconTap) forControlEvents:UIControlEventTouchUpInside];
+    [_card addSubview:_uploadBtn];
+
+    UIButton *defaultBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    defaultBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [defaultBtn setTitle:@"ZEN ICON" forState:0];
+    [ZENTheme applyGlassSecondaryButton:defaultBtn radius:12];
+    defaultBtn.titleLabel.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightBold];
+    [defaultBtn addTarget:self action:@selector(useZenIconTap) forControlEvents:UIControlEventTouchUpInside];
+    [_card addSubview:defaultBtn];
+
+    UILabel *cap = [UILabel new];
+    cap.translatesAutoresizingMaskIntoConstraints = NO;
+    cap.text = @"WHAT IS YOUR NAME?";
+    cap.font = [UIFont systemFontOfSize:10 weight:UIFontWeightHeavy];
+    cap.textColor = [ZENTheme silverMute];
+    [_card addSubview:cap];
+
+    UIView *inBox = [UIView new];
+    inBox.translatesAutoresizingMaskIntoConstraints = NO;
+    inBox.backgroundColor = [ZENTheme black08];
+    inBox.layer.cornerRadius = 14;
+    inBox.layer.borderWidth = 1.0;
+    inBox.layer.borderColor = [ZENTheme hairline].CGColor;
+    [_card addSubview:inBox];
+
+    UIImageView *person = [UIImageView new];
+    person.translatesAutoresizingMaskIntoConstraints = NO;
+    person.image = [UIImage systemImageNamed:@"person.fill"];
+    person.tintColor = [ZENTheme silverMute];
+    person.contentMode = UIViewContentModeScaleAspectFit;
+    [inBox addSubview:person];
+
+    _nameField = [UITextField new];
+    _nameField.translatesAutoresizingMaskIntoConstraints = NO;
+    _nameField.textColor = [ZENTheme silverHi];
+    _nameField.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    _nameField.autocapitalizationType = UITextAutocapitalizationTypeWords;
+    _nameField.autocorrectionType = UITextAutocorrectionTypeNo;
+    _nameField.keyboardAppearance = UIKeyboardAppearanceDark;
+    _nameField.returnKeyType = UIReturnKeyDone;
+    _nameField.delegate = self;
+    NSString *saved = ZENProfileNameLocal();
+    if (saved.length) _nameField.text = saved;
+    _nameField.attributedPlaceholder = [[NSAttributedString alloc] initWithString:@"Your name"
+        attributes:@{NSForegroundColorAttributeName:[ZENTheme silverMute],
+                     NSFontAttributeName:[UIFont systemFontOfSize:14 weight:UIFontWeightMedium]}];
+    [inBox addSubview:_nameField];
+
+    _continueBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    _continueBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    NSMutableAttributedString *btnTitle = [[NSMutableAttributedString alloc] initWithString:@"CONTINUE"];
+    [btnTitle addAttribute:NSForegroundColorAttributeName value:[ZENTheme onSilverButton] range:NSMakeRange(0, btnTitle.length)];
+    [btnTitle addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:14 weight:UIFontWeightHeavy] range:NSMakeRange(0, btnTitle.length)];
+    [btnTitle addAttribute:NSKernAttributeName value:@1.0 range:NSMakeRange(0, btnTitle.length)];
+    [_continueBtn setAttributedTitle:btnTitle forState:UIControlStateNormal];
+    [_continueBtn addTarget:self action:@selector(continueTap) forControlEvents:UIControlEventTouchUpInside];
+    [ZENTheme applySilverPrimaryButton:_continueBtn radius:16];
+    [_card addSubview:_continueBtn];
+
+    _statusLbl = [UILabel new];
+    _statusLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    _statusLbl.textAlignment = NSTextAlignmentCenter;
+    _statusLbl.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightMedium];
+    _statusLbl.textColor = [ZENTheme silverMute];
+    _statusLbl.numberOfLines = 0;
+    _statusLbl.text = @"You can change your name or icon later in Account → Profile.";
+    [self.view addSubview:_statusLbl];
+
+    UILayoutGuide *visible = [[UILayoutGuide alloc] init];
+    [self.view addLayoutGuide:visible];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [visible.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [visible.bottomAnchor constraintEqualToAnchor:self.view.keyboardLayoutGuide.topAnchor constant:-8],
+        [visible.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [visible.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+
+        [title.topAnchor constraintEqualToAnchor:visible.topAnchor constant:10],
+        [title.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [sub.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:4],
+        [sub.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:28],
+        [sub.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-28],
+
+        [_card.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:20],
+        [_card.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-20],
+        [_card.topAnchor constraintEqualToAnchor:sub.bottomAnchor constant:16],
+        [_card.bottomAnchor constraintLessThanOrEqualToAnchor:visible.bottomAnchor constant:-6],
+
+        [_avatarWrap.topAnchor constraintEqualToAnchor:_card.topAnchor constant:22],
+        [_avatarWrap.centerXAnchor constraintEqualToAnchor:_card.centerXAnchor],
+        [_avatarWrap.widthAnchor constraintEqualToConstant:98],
+        [_avatarWrap.heightAnchor constraintEqualToConstant:98],
+        [_avatarView.centerXAnchor constraintEqualToAnchor:_avatarWrap.centerXAnchor],
+        [_avatarView.centerYAnchor constraintEqualToAnchor:_avatarWrap.centerYAnchor],
+        [_avatarView.widthAnchor constraintEqualToConstant:88],
+        [_avatarView.heightAnchor constraintEqualToConstant:88],
+
+        [_uploadBtn.topAnchor constraintEqualToAnchor:_avatarWrap.bottomAnchor constant:14],
+        [_uploadBtn.trailingAnchor constraintEqualToAnchor:_card.centerXAnchor constant:-5],
+        [_uploadBtn.widthAnchor constraintEqualToConstant:128],
+        [_uploadBtn.heightAnchor constraintEqualToConstant:38],
+        [defaultBtn.topAnchor constraintEqualToAnchor:_uploadBtn.topAnchor],
+        [defaultBtn.leadingAnchor constraintEqualToAnchor:_card.centerXAnchor constant:5],
+        [defaultBtn.widthAnchor constraintEqualToConstant:128],
+        [defaultBtn.heightAnchor constraintEqualToConstant:38],
+
+        [cap.topAnchor constraintEqualToAnchor:_uploadBtn.bottomAnchor constant:20],
+        [cap.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:18],
+
+        [inBox.topAnchor constraintEqualToAnchor:cap.bottomAnchor constant:10],
+        [inBox.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:14],
+        [inBox.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-14],
+        [inBox.heightAnchor constraintEqualToConstant:52],
+        [person.leadingAnchor constraintEqualToAnchor:inBox.leadingAnchor constant:14],
+        [person.centerYAnchor constraintEqualToAnchor:inBox.centerYAnchor],
+        [person.widthAnchor constraintEqualToConstant:16],
+        [person.heightAnchor constraintEqualToConstant:16],
+        [_nameField.leadingAnchor constraintEqualToAnchor:person.trailingAnchor constant:10],
+        [_nameField.trailingAnchor constraintEqualToAnchor:inBox.trailingAnchor constant:-14],
+        [_nameField.topAnchor constraintEqualToAnchor:inBox.topAnchor],
+        [_nameField.bottomAnchor constraintEqualToAnchor:inBox.bottomAnchor],
+
+        [_continueBtn.topAnchor constraintEqualToAnchor:inBox.bottomAnchor constant:16],
+        [_continueBtn.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:14],
+        [_continueBtn.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-14],
+        [_continueBtn.heightAnchor constraintEqualToConstant:52],
+        [_continueBtn.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-16],
+
+        [_statusLbl.topAnchor constraintEqualToAnchor:_card.bottomAnchor constant:12],
+        [_statusLbl.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:28],
+        [_statusLbl.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-28],
+        [_statusLbl.bottomAnchor constraintLessThanOrEqualToAnchor:visible.bottomAnchor constant:-4],
+    ]];
+}
+-(void)viewDidAppear:(BOOL)animated{
+    [super viewDidAppear:animated];
+    if (!_nameField.text.length) [_nameField becomeFirstResponder];
+}
+-(void)dismissKeyboard{
+    [self.view endEditing:YES];
+}
+-(BOOL)textFieldShouldReturn:(UITextField *)textField{
+    [textField resignFirstResponder];
+    [self continueTap];
+    return YES;
+}
+-(void)shakeCard{
+    AudioServicesPlaySystemSound(1521);
+    UINotificationFeedbackGenerator *h = [UINotificationFeedbackGenerator new];
+    [h notificationOccurred:UINotificationFeedbackTypeError];
+    CAKeyframeAnimation *shake = [CAKeyframeAnimation animationWithKeyPath:@"position.x"];
+    shake.values = @[@(0), @(-10), @(10), @(-7), @(7), @(-3), @(3), @(0)];
+    shake.keyTimes = @[@0, @0.15, @0.3, @0.45, @0.6, @0.75, @0.9, @1];
+    shake.duration = 0.42;
+    shake.additive = YES;
+    [_card.layer addAnimation:shake forKey:@"profile_shake"];
+}
+-(void)uploadIconTap{
+    PHPickerConfiguration *cfg = [[PHPickerConfiguration alloc] init];
+    cfg.filter = [PHPickerFilter imagesFilter];
+    cfg.selectionLimit = 1;
+    PHPickerViewController *pk = [[PHPickerViewController alloc] initWithConfiguration:cfg];
+    pk.delegate = self;
+    [self presentViewController:pk animated:YES completion:nil];
+}
+-(void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results{
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    PHPickerResult *r = results.firstObject;
+    if (!r) return;
+    if (![r.itemProvider canLoadObjectOfClass:UIImage.class]) return;
+    __weak ZENProfileSetupVC *wp = self;
+    [r.itemProvider loadObjectOfClass:UIImage.class completionHandler:^(UIImage *img, NSError *err) {
+        if (!img) return;
+        UIImage *small = ZENResizedAvatar(img, 512);
+        NSData *d = UIImageJPEGRepresentation(small, 0.82);
+        if (!d.length) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong ZENProfileSetupVC *sv = wp;
+            if (!sv) return;
+            sv->_avatarData = d;
+            sv->_avatarView.image = [UIImage imageWithData:d];
+            [sv->_uploadBtn setTitle:@"CHANGE ICON" forState:0];
+            sv->_statusLbl.text = @"Profile icon ready. Tap CONTINUE to save.";
+            sv->_statusLbl.textColor = [ZENTheme silverMute];
+            UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+            [h impactOccurred];
+        });
+    }];
+}
+-(void)useZenIconTap{
+    _avatarData = nil;
+    _avatarView.image = ZENLogoImage() ?: [UIImage systemImageNamed:@"person.crop.circle.fill"];
+    [_uploadBtn setTitle:@"UPLOAD ICON" forState:0];
+    _statusLbl.text = @"Default ZEN icon selected.";
+    _statusLbl.textColor = [ZENTheme silverMute];
+}
+-(void)continueTap{
+    if (_finishing) return;
+    [self.view endEditing:YES];
+    NSString *name = [_nameField.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!name.length) {
+        [self shakeCard];
+        _statusLbl.text = @"Please enter your name to continue.";
+        _statusLbl.textColor = [ZENTheme danger];
+        [_nameField becomeFirstResponder];
+        return;
+    }
+    if (name.length > 40) name = [name substringToIndex:40];
+    _finishing = YES;
+    _continueBtn.enabled = NO;
+    _continueBtn.alpha = 0.75;
+
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    [ud setObject:name forKey:@"zen_profile_name"];
+    NSString *key = [[ud stringForKey:kSavedKey] uppercaseString] ?: @"";
+    [ud setObject:key forKey:@"zen_profile_setup_key"];
+    [ud setBool:YES forKey:@"zen_profile_setup_done"];
+    NSString *avPath = ZENProfileAvatarPath();
+    if (_avatarData.length) {
+        [_avatarData writeToFile:avPath atomically:YES];
+    } else if ([[NSFileManager defaultManager] fileExistsAtPath:avPath]) {
+        [[NSFileManager defaultManager] removeItemAtPath:avPath error:nil];
+    }
+    [ud synchronize];
+
+    // Upload profile to the backend (Key → Profile → Device → HWID). Local save is
+    // already complete; a failed upload stays pending and is retried by MainVC.
+    ZENProfileSyncOnline(name, _avatarData, nil);
+
+    UINotificationFeedbackGenerator *h = [UINotificationFeedbackGenerator new];
+    [h notificationOccurred:UINotificationFeedbackTypeSuccess];
+    _statusLbl.text = @"Profile saved.";
+    _statusLbl.textColor = [ZENTheme success];
+    __weak ZENProfileSetupVC *wp = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong ZENProfileSetupVC *sv = wp;
+        if (sv && sv.onComplete) sv.onComplete();
+    });
 }
 @end
 
@@ -2910,6 +3482,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [[self activeSlotKeys] removeAllObjects];
     ZENBeginBootRestoreCleanup();
     [self buildBackground];[self buildUI];[self loadConfig];
+    [self zenSyncPendingProfileIfNeeded];
     [self showScreen:ZENScreenHome animated:NO];
     ZENPrewarmContainersAsync();
     [self sendUsagePing:0];
@@ -3252,14 +3825,20 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     return btn;
 }
 
-// ── Profile persistence (name + avatar are local-only; no fake backend) ──
+// ── Profile persistence (local cache + online sync: Key → Profile → Device → HWID) ──
 -(NSString*)zenProfileName {
     NSString *n = [[NSUserDefaults standardUserDefaults] stringForKey:@"zen_profile_name"];
     return n.length ? n : @"Shafay";
 }
+-(void)zenSyncPendingProfileIfNeeded {
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    if (![ud boolForKey:@"zen_profile_sync_pending"]) return;
+    NSString *name = ZENProfileNameLocal();
+    if (!name.length) return;
+    ZENProfileSyncOnline(name, ZENProfileAvatarData(), nil);
+}
 -(NSString*)zenProfileAvatarPath {
-    return [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject
-            stringByAppendingPathComponent:@"zen_avatar.jpg"];
+    return ZENProfileAvatarPath();
 }
 -(UIImage*)zenProfileAvatarImage {
     NSString *p = [self zenProfileAvatarPath];
@@ -3608,6 +4187,8 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
             UILabel *an = (UILabel*)[sv->_accountContainer viewWithTag:7782];
             if ([an isKindOfClass:UILabel.class]) an.text = v;
             [sv showPopup:@"PROFILE UPDATED"];
+            // Save online so the dashboard shows the updated name for this key.
+            ZENProfileSyncOnline(v, ZENProfileAvatarData(), nil);
         }
     }]];
     [self presentViewController:a animated:YES completion:nil];
@@ -3639,6 +4220,9 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
                 UIImageView *aav = (UIImageView*)[sv->_accountContainer viewWithTag:7781];
                 if ([aav isKindOfClass:UIImageView.class]) aav.image = saved;
                 [sv showPopup:@"AVATAR UPDATED"];
+                // Save online so the dashboard shows the updated icon for this key.
+                NSData *small = UIImageJPEGRepresentation(ZENResizedAvatar(img, 512), 0.82);
+                if (small.length) ZENProfileSyncOnline([sv zenProfileName], small, nil);
             }
         });
     }];
@@ -6553,10 +7137,59 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     return YES; // effects ON by default
 }
 
+-(void)refreshNotificationPermissionStatus {
+    __weak ZENMainVC *ws = self;
+    [[UNUserNotificationCenter currentNotificationCenter] getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong ZENMainVC *sv = ws;
+            if (!sv) return;
+            UILabel *l = (UILabel*)[sv->_detailView viewWithTag:7801];
+            if (![l isKindOfClass:UILabel.class]) return;
+            switch (settings.authorizationStatus) {
+                case UNAuthorizationStatusAuthorized: l.text = @"System permission: Allowed"; l.textColor = [ZENTheme success]; break;
+                case UNAuthorizationStatusDenied: l.text = @"System permission: Denied — enable in iOS Settings."; l.textColor = [ZENTheme danger]; break;
+                case UNAuthorizationStatusProvisional: l.text = @"System permission: Provisional"; l.textColor = [ZENTheme warning]; break;
+                default: l.text = @"System permission: Not determined"; l.textColor = [ZENTheme silverMute]; break;
+            }
+        });
+    }];
+}
 -(void)notificationsToggle:(UISwitch*)sw {
-    [[NSUserDefaults standardUserDefaults] setBool:sw.on forKey:@"zen_notifications_enabled"];
-    [[NSUserDefaults standardUserDefaults] synchronize];
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    [ud setBool:sw.on forKey:@"zen_notifications_enabled"];
+    [ud synchronize];
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [h impactOccurred];
+    if (sw.on) {
+        // Request native iOS permission only when the user actually turns
+        // notifications on. Allowed -> register device for system delivery.
+        UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
+        __weak ZENMainVC *ws = self;
+        [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+            if (settings.authorizationStatus == UNAuthorizationStatusNotDetermined) {
+                [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert|UNAuthorizationOptionSound|UNAuthorizationOptionBadge) completionHandler:^(BOOL granted, NSError * _Nullable error) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        if (granted) [[UIApplication sharedApplication] registerForRemoteNotifications];
+                        [ws refreshNotificationPermissionStatus];
+                    });
+                }];
+            } else {
+                BOOL allowed = (settings.authorizationStatus == UNAuthorizationStatusAuthorized || settings.authorizationStatus == UNAuthorizationStatusProvisional);
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (allowed) [[UIApplication sharedApplication] registerForRemoteNotifications];
+                    [ws refreshNotificationPermissionStatus];
+                });
+            }
+        }];
+    } else {
+        [[UIApplication sharedApplication] unregisterForRemoteNotifications];
+    }
+    [self refreshNotificationPermissionStatus];
     [self showPopup:(sw.on ? @"NOTIFICATIONS ON" : @"NOTIFICATIONS OFF")];
+}
+-(void)openSystemNotificationSettings {
+    NSURL *url = [NSURL URLWithString:UIApplicationOpenSettingsURLString];
+    if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
 }
 
 -(void)openOfficialChannel {
@@ -6771,23 +7404,14 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [viewAll addTarget:self action:@selector(openNotificationsModal) forControlEvents:UIControlEventTouchUpInside];
     [c addSubview:viewAll];
 
+    UIButton *sysBtn = [self zenActionButton:@"SYSTEM NOTIFICATION SETTINGS" icon:@"gearshape.fill" style:1];
+    [sysBtn addTarget:self action:@selector(openSystemNotificationSettings) forControlEvents:UIControlEventTouchUpInside];
+    [c addSubview:sysBtn];
+
     UILabel *note = [UILabel new]; note.translatesAutoresizingMaskIntoConstraints = NO;
-    note.text = @"Notifications are managed from the Shafay dashboard. Turning this off stops in-app delivery of online notices.";
+    note.text = @"Notifications are managed from the Shafay dashboard. Turning this off stops both in-app and iPhone system delivery of online notices.";
     note.font = [ZENTheme captionFont]; note.textColor = [ZENTheme silverMute]; note.numberOfLines = 0;
     [c addSubview:note];
-
-    [[UNUserNotificationCenter currentNotificationCenter] getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            UILabel *l = (UILabel*)[c viewWithTag:7801];
-            if (![l isKindOfClass:UILabel.class]) return;
-            switch (settings.authorizationStatus) {
-                case UNAuthorizationStatusAuthorized: l.text = @"System permission: Allowed"; l.textColor = [ZENTheme success]; break;
-                case UNAuthorizationStatusDenied: l.text = @"System permission: Denied — enable in iOS Settings."; l.textColor = [ZENTheme danger]; break;
-                case UNAuthorizationStatusProvisional: l.text = @"System permission: Provisional"; l.textColor = [ZENTheme warning]; break;
-                default: l.text = @"System permission: Not determined"; l.textColor = [ZENTheme silverMute]; break;
-            }
-        });
-    }];
 
     [NSLayoutConstraint activateConstraints:@[
         [c.topAnchor constraintEqualToAnchor:sv.topAnchor], [c.bottomAnchor constraintEqualToAnchor:sv.bottomAnchor],
@@ -6801,10 +7425,14 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [viewAll.topAnchor constraintEqualToAnchor:status.bottomAnchor constant:18],
         [viewAll.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [viewAll.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
         [viewAll.heightAnchor constraintEqualToConstant:52],
-        [note.topAnchor constraintEqualToAnchor:viewAll.bottomAnchor constant:14],
+        [sysBtn.topAnchor constraintEqualToAnchor:viewAll.bottomAnchor constant:10],
+        [sysBtn.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [sysBtn.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [sysBtn.heightAnchor constraintEqualToConstant:52],
+        [note.topAnchor constraintEqualToAnchor:sysBtn.bottomAnchor constant:14],
         [note.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4], [note.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
         [note.bottomAnchor constraintLessThanOrEqualToAnchor:c.bottomAnchor constant:-20],
     ]];
+    dispatch_async(dispatch_get_main_queue(), ^{ [self refreshNotificationPermissionStatus]; });
     return sv;
 }
 
@@ -8473,10 +9101,32 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     for(UIViewController*c in self.childViewControllers){[c willMoveToParentViewController:nil];[c.view removeFromSuperview];[c removeFromParentViewController];}
     ZENAuthVC*a=[ZENAuthVC new];
     __weak typeof(self) ws=self;
-    a.onAuth=^{[ws showMain];};
+    a.onAuth=^{[ws zenProceedAfterAuth];};
     [self addChildViewController:a];a.view.frame=self.view.bounds;
     a.view.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
     [self.view insertSubview:a.view atIndex:0];[a didMoveToParentViewController:self];
+    [self setNeedsStatusBarAppearanceUpdate];
+}
+// After a verified key: ask for name + avatar once per key, then enter the app.
+-(void)zenProceedAfterAuth{
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    NSString *key = [[ud stringForKey:kSavedKey] uppercaseString] ?: @"";
+    NSString *setupKey = [[ud stringForKey:@"zen_profile_setup_key"] uppercaseString] ?: @"";
+    BOOL done = [ud boolForKey:@"zen_profile_setup_done"];
+    BOOL needsSetup = (!done || (setupKey.length && key.length && ![setupKey isEqualToString:key]));
+    if (!needsSetup) { [self showMain]; return; }
+    for(UIViewController*c in self.childViewControllers){[c willMoveToParentViewController:nil];[c.view removeFromSuperview];[c removeFromParentViewController];}
+    ZENProfileSetupVC *p = [ZENProfileSetupVC new];
+    __weak typeof(self) wp = self;
+    p.onComplete = ^{
+        __strong typeof(wp) sv = wp;
+        if (sv) [sv showMain];
+    };
+    [self addChildViewController:p];
+    p.view.frame = self.view.bounds;
+    p.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view insertSubview:p.view atIndex:0];
+    [p didMoveToParentViewController:self];
     [self setNeedsStatusBarAppearanceUpdate];
 }
 -(void)showMain{

@@ -1,8 +1,8 @@
 {
-  "version": "3.4",
-  "build": 34,
+  "version": "3.5",
+  "build": 35,
   "page": "https://github.com/oldshafy-dot/ZEN-FILZA/releases/latest",
   "ipa": "https://github.com/oldshafy-dot/ZEN-FILZA/releases/latest/download/ZEN_UNSIGNED.ipa",
-  "notes": "ZEN 3.4\n- Real ON/OFF function switches with only one active function at a time\n- Original game files are restored automatically on restart\n- Latest dashboard games, categories, functions and icons refresh online\n- Cleaner loading screen and real app update flow",
+  "notes": "ZEN 3.5\n- Redesigned Key / License screen with silver glass onboarding\n- One-time profile setup after key entry (name + uploaded icon or default ZEN icon)\n- Profile saved online to your license key (Key → Profile → Device → HWID)\n- Compact animated Access Granted toast\n- Notification permission now requested only when you enable notifications",
   "published": "2027-01-01"
 }
