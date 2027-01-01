@@ -5189,6 +5189,14 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 
 #pragma mark - Settings helpers
 
+-(UIView*)zenVSpacer:(CGFloat)height {
+    UIView *sp = [UIView new];
+    sp.translatesAutoresizingMaskIntoConstraints = NO;
+    sp.userInteractionEnabled = NO;
+    [sp.heightAnchor constraintEqualToConstant:height].active = YES;
+    return sp;
+}
+
 -(UIView*)zenGroupedCardWithRows:(NSArray<UIView*>*)rows {
     UIView *card = [UIView new];
     card.translatesAutoresizingMaskIntoConstraints = NO;
@@ -5423,7 +5431,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [_timerStatusLbl.leadingAnchor constraintEqualToAnchor:tHead.leadingAnchor],
         [_timerStatusLbl.topAnchor constraintEqualToAnchor:_timerLbl.bottomAnchor constant:6],
     ]];
-    [root setCustomSpacing:18 afterArrangedSubview:clockCard];
+    [root addArrangedSubview:[self zenVSpacer:8]];
 
     // ── APPEARANCE ─────────────────────────────────────────────────
     [root addArrangedSubview:[self zenSectionLabel:@"APPEARANCE"]];
@@ -5437,7 +5445,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     UIView *fxRow = [self zenSettingsToggleRowWithIcon:@"sparkles" title:@"Background Effects" on:fxOn tag:9101];
     UIView *appearanceCard = [self zenGroupedCardWithRows:@[themeRow, fxRow]];
     [root addArrangedSubview:appearanceCard];
-    [root setCustomSpacing:18 afterArrangedSubview:appearanceCard];
+    [root addArrangedSubview:[self zenVSpacer:8]];
 
     // ── STORAGE & CACHE ────────────────────────────────────────────
     [root addArrangedSubview:[self zenSectionLabel:@"STORAGE & CACHE"]];
@@ -5505,7 +5513,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [_cacheSpin.trailingAnchor constraintEqualToAnchor:_cleanCacheBtn.trailingAnchor constant:-14],
         [_cacheSpin.centerYAnchor constraintEqualToAnchor:_cleanCacheBtn.centerYAnchor],
     ]];
-    [root setCustomSpacing:18 afterArrangedSubview:cacheCard];
+    [root addArrangedSubview:[self zenVSpacer:8]];
 
     // ── NOTIFICATIONS ──────────────────────────────────────────────
     [root addArrangedSubview:[self zenSectionLabel:@"NOTIFICATIONS"]];
@@ -5514,7 +5522,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
                                                      action:@selector(openNotificationsModal)];
     UIView *notifCard = [self zenGroupedCardWithRows:@[notifRow]];
     [root addArrangedSubview:notifCard];
-    [root setCustomSpacing:18 afterArrangedSubview:notifCard];
+    [root addArrangedSubview:[self zenVSpacer:8]];
 
     // ── INFORMATION ────────────────────────────────────────────────
     [root addArrangedSubview:[self zenSectionLabel:@"INFORMATION"]];
