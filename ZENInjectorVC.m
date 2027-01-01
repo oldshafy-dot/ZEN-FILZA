@@ -6643,7 +6643,6 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [card addSubview:trail];
 
     [NSLayoutConstraint activateConstraints:@[
-        [bar.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:12],
         [icon.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
         [icon.centerYAnchor constraintEqualToAnchor:card.centerYAnchor],
         [icon.widthAnchor constraintEqualToConstant:52],
