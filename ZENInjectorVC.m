@@ -1276,7 +1276,7 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     _name.text = s.name;
     _name.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightBlack];
     _desc.text = s.desc;
-    _desc.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightSemiBold];
+    _desc.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightSemibold];
     _desc.textColor = [ZENTheme silverMid];
 
     // Function icon from the dashboard (data URL) or remote icon; fallback to scope glyph.
