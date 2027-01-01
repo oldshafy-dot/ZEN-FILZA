@@ -41,14 +41,14 @@ static UIColor *ZENRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
 + (UIColor *)black00 { return gZenLightMode ? ZENRGB(255, 255, 255, 1) : ZENRGB(0, 0, 0, 1); }
 + (UIColor *)black05 { return gZenLightMode ? ZENRGB(238, 241, 247, 1) : ZENRGB(5, 6, 8, 1); }
 + (UIColor *)black08 { return gZenLightMode ? ZENRGB(228, 233, 243, 1) : ZENRGB(8, 10, 16, 1); }
-+ (UIColor *)black12 { return gZenLightMode ? ZENRGB(255, 255, 255, 1) : ZENRGB(13, 16, 25, 1); }
++ (UIColor *)black12 { return gZenLightMode ? [UIColor colorWithWhite:0 alpha:0.035] : [UIColor colorWithWhite:1.0 alpha:0.035]; }
 
 #pragma mark Palette — silver
 
-+ (UIColor *)silverHi   { return gZenLightMode ? ZENRGB(11, 15, 30, 1)  : ZENRGB(244, 247, 255, 1); }
-+ (UIColor *)silver     { return gZenLightMode ? ZENRGB(46, 55, 87, 1)  : ZENRGB(215, 222, 239, 1); }
-+ (UIColor *)silverMid  { return gZenLightMode ? ZENRGB(70, 80, 111, 1) : ZENRGB(174, 185, 210, 1); }
-+ (UIColor *)silverMute { return gZenLightMode ? ZENRGB(106, 116, 148, 1) : ZENRGB(140, 152, 181, 1); }
++ (UIColor *)silverHi   { return gZenLightMode ? ZENRGB(18, 18, 18, 1)  : ZENRGB(255, 255, 255, 1); }
++ (UIColor *)silver     { return gZenLightMode ? ZENRGB(55, 55, 55, 1)  : ZENRGB(228, 231, 235, 1); }
++ (UIColor *)silverMid  { return gZenLightMode ? ZENRGB(82, 82, 82, 1) : ZENRGB(195, 198, 202, 1); }
++ (UIColor *)silverMute { return gZenLightMode ? ZENRGB(115, 115, 115, 1) : ZENRGB(152, 155, 160, 1); }
 + (UIColor *)silverDim  { return [[self silver] colorWithAlphaComponent:0.14]; }
 
 #pragma mark Palette — lines / fills
