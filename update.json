@@ -1,0 +1,8 @@
+{
+  "version": "3.4",
+  "build": 34,
+  "page": "https://github.com/oldshafy-dot/ZEN-FILZA/releases/latest",
+  "ipa": "https://github.com/oldshafy-dot/ZEN-FILZA/releases/latest/download/ZEN_UNSIGNED.ipa",
+  "notes": "ZEN 3.4\n- Real ON/OFF function switches with only one active function at a time\n- Original game files are restored automatically on restart\n- Latest dashboard games, categories, functions and icons refresh online\n- Cleaner loading screen and real app update flow",
+  "published": "2027-01-01"
+}

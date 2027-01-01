@@ -85,3 +85,22 @@ jobs:
           path: ZEN_UNSIGNED.ipa
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER=$(awk '/<key>CFBundleShortVersionString<\/key>/{getline; gsub(/.*<string>|<\/string>.*/,""); gsub(/\r/,""); print; exit}' Info.plist)
+          if [ -z "$VER" ]; then echo "Version not found in Info.plist"; exit 1; fi
+          TAG="v${VER}"
+          NOTES="ZEN ${VER} update"
+          if [ -f update.json ]; then
+            MANIFEST_NOTES=$(python3 -c "import json;print(json.load(open('update.json')).get('notes',''))" 2>/dev/null || true)
+            if [ -n "$MANIFEST_NOTES" ]; then NOTES="$MANIFEST_NOTES"; fi
+          fi
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "ZEN ${VER}" --notes "$NOTES"
+          fi
+          gh release upload "$TAG" ZEN_UNSIGNED.ipa --clobber
+          echo "Published release ${TAG} with ZEN_UNSIGNED.ipa"

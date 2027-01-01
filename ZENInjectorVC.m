@@ -4,6 +4,7 @@
 #import "ZENFileService.h"
 #import "ZENSecurity.h"
 #import "ZENTheme.h"
+#import "ZENUpdateManager.h"
 #import <UIKit/UIKit.h>
 #import <Security/Security.h>
 #import <CFNetwork/CFNetwork.h>
@@ -604,7 +605,8 @@ static void ZENBackupOriginalFileIfNeeded(NSString *destPath, NSString *mode, NS
     NSFileManager *fm = NSFileManager.defaultManager;
     [fm createDirectoryAtPath:bakDir withIntermediateDirectories:YES attributes:nil error:nil];
     NSString *manifestPath = [bakDir stringByAppendingPathComponent:@"manifest.plist"];
-    NSMutableDictionary *manifest = [NSMutableDictionary dictionaryWithContentsOfFile:manifestPath] ?: [NSMutableDictionary dictionary];
+    NSMutableDictionary *manifest = [[NSMutableDictionary alloc] initWithContentsOfFile:manifestPath];
+    if (!manifest) manifest = [NSMutableDictionary dictionary];
     if (manifest[destPath]) return; // Keep true original backup, never overwrite with modded file
 
     if (FFWorseQuerySupported()) {
@@ -629,23 +631,40 @@ static void ZENBackupOriginalFileIfNeeded(NSString *destPath, NSString *mode, NS
     [manifest writeToFile:manifestPath atomically:YES];
 }
 
-static BOOL ZENRestoreOriginalFilesForSlot(NSString *mode, NSInteger opt, NSInteger slotId, NSInteger *restoredCountOut) {
+typedef NS_ENUM(NSInteger, ZENRestoreResult) {
+    ZENRestoreResultNothing = 0,   // no backup exists -> nothing was applied (trivially OFF)
+    ZENRestoreResultRestored,      // every backed-up entry restored; backup removed
+    ZENRestoreResultFailed         // at least one entry failed; backup kept for retry
+};
+
+static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSString **debugOut);
+
+static ZENRestoreResult ZENRestoreOriginalFilesForSlot(NSString *mode, NSInteger opt, NSInteger slotId, NSInteger *restoredCountOut) {
     NSString *bakDir = ZENBackupDirForSlot(mode, opt, slotId);
     NSString *manifestPath = [bakDir stringByAppendingPathComponent:@"manifest.plist"];
     NSDictionary *manifest = [NSDictionary dictionaryWithContentsOfFile:manifestPath];
-    if (!manifest.count) return NO;
+    if (!manifest.count) {
+        if (restoredCountOut) *restoredCountOut = 0;
+        return ZENRestoreResultNothing;
+    }
     NSFileManager *fm = NSFileManager.defaultManager;
     NSInteger count = 0;
+    NSInteger failed = 0;
     for (NSString *destPath in manifest) {
         NSDictionary *entry = manifest[destPath];
-        if (![entry isKindOfClass:NSDictionary.class]) continue;
+        if (![entry isKindOfClass:NSDictionary.class]) { failed++; continue; }
         if ([entry[@"existed"] boolValue]) {
             NSString *bakName = entry[@"file"];
-            NSString *bakPath = [bakDir stringByAppendingPathComponent:bakName ?: @""];
+            if (![bakName isKindOfClass:NSString.class] || !bakName.length) { failed++; continue; }
+            NSString *bakPath = [bakDir stringByAppendingPathComponent:bakName];
             NSData *origData = [NSData dataWithContentsOfFile:bakPath];
-            if (origData && ZENWriteDataToTarget(destPath, origData, nil, nil)) {
-                count++;
+            if (!origData) { failed++; continue; }
+            BOOL wrote = ZENWriteDataToTarget(destPath, origData, nil, nil);
+            if (wrote && FFWorseQuerySupported()) {
+                NSData *rb = wq_read(destPath, origData.length + 4096, nil);
+                if (!rb || rb.length != origData.length || memcmp(rb.bytes, origData.bytes, origData.length) != 0) wrote = NO;
             }
+            if (wrote) count++; else failed++;
         } else {
             BOOL delOk = NO;
             if (FFWorseQuerySupported()) {
@@ -655,13 +674,80 @@ static BOOL ZENRestoreOriginalFilesForSlot(NSString *mode, NSInteger opt, NSInte
                 delOk = [fm removeItemAtPath:destPath error:nil];
             }
             if (delOk || ![fm fileExistsAtPath:destPath]) count++;
+            else failed++;
         }
     }
-    if (count > 0) {
-        [fm removeItemAtPath:bakDir error:nil];
-    }
     if (restoredCountOut) *restoredCountOut = count;
-    return count > 0;
+    if (failed == 0 && count > 0) {
+        [fm removeItemAtPath:bakDir error:nil];
+        return ZENRestoreResultRestored;
+    }
+    return ZENRestoreResultFailed;
+}
+
+// Launch cleanup: restore every leftover patch backup from a previous session so
+// a fresh start always begins with clean game files (all switches OFF, nothing re-applied).
+static void ZENRestoreAllLeftoverBackups(void) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    if (!docs.length) return;
+
+    // Legacy C++ cleanup folder used by older builds.
+    NSString *cppDir = [docs stringByAppendingPathComponent:@"ZEN_BACKUP_CPP"];
+    if ([fm fileExistsAtPath:cppDir]) {
+        NSArray *names = [fm contentsOfDirectoryAtPath:cppDir error:nil];
+        for (NSString *name in names) {
+            NSString *src = [cppDir stringByAppendingPathComponent:name];
+            NSString *mode = [name hasPrefix:@"MAX_"] ? @"FFMAX" : ([name hasPrefix:@"TH_"] ? @"FFTH" : nil);
+            if (!mode.length || name.length <= 4) continue;
+            NSString *rel = [name substringFromIndex:4];
+            NSString *gid = [mode isEqualToString:@"FFMAX"] ? @"com.dts.freefiremax" : @"com.dts.freefireth";
+            NSString *container = ZENFindContainerForMode(gid, mode, nil);
+            if (!container.length) continue;
+            NSString *dest = [[container stringByAppendingPathComponent:@"Documents"] stringByAppendingPathComponent:rel];
+            if ([fm fileExistsAtPath:dest]) continue; // never overwrite an existing live file
+            NSData *data = [NSData dataWithContentsOfFile:src];
+            if (data && ZENWriteDataToTarget(dest, data, nil, nil)) {
+                [fm removeItemAtPath:src error:nil];
+            }
+        }
+        NSArray *left = [fm contentsOfDirectoryAtPath:cppDir error:nil];
+        if (left.count == 0) [fm removeItemAtPath:cppDir error:nil];
+    }
+
+    NSString *root = [docs stringByAppendingPathComponent:@"ZEN_ORG_BACKUPS"];
+    NSArray *dirs = [fm contentsOfDirectoryAtPath:root error:nil];
+    for (NSString *name in dirs) {
+        NSArray<NSString *> *parts = [name componentsSeparatedByString:@"_opt"];
+        if (parts.count != 2) continue;
+        NSString *mode = parts[0];
+        NSArray<NSString *> *tail = [parts[1] componentsSeparatedByString:@"_slot"];
+        if (tail.count != 2) continue;
+        NSInteger opt = tail[0].integerValue;
+        NSInteger slotId = tail[1].integerValue;
+        if (opt <= 0 || slotId <= 0) continue;
+        NSString *dirPath = [root stringByAppendingPathComponent:name];
+        BOOL isDir = NO;
+        if (![fm fileExistsAtPath:dirPath isDirectory:&isDir] || !isDir) continue;
+        ZENRestoreOriginalFilesForSlot(mode, opt, slotId, NULL);
+    }
+    NSArray *leftDirs = [fm contentsOfDirectoryAtPath:root error:nil];
+    if (leftDirs.count == 0) [fm removeItemAtPath:root error:nil];
+}
+
+// Serial queue for every file mutation (boot cleanup, apply writes, restores) so a
+// launch cleanup can never race a brand-new apply.
+static dispatch_queue_t ZENFileOpQueue(void) {
+    static dispatch_queue_t q = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ q = dispatch_queue_create("site.shafay.zen.fileops", DISPATCH_QUEUE_SERIAL); });
+    return q;
+}
+
+static void ZENBeginBootRestoreCleanup(void) {
+    dispatch_async(ZENFileOpQueue(), ^{
+        ZENRestoreAllLeftoverBackups();
+    });
 }
 
 static BOOL ZENExtractZipFileWithBackup(NSString *zipPath, NSString *destDir, NSString *mode, NSInteger opt, NSInteger slotId) {
@@ -687,6 +773,7 @@ static BOOL ZENExtractZipFileWithBackup(NSString *zipPath, NSString *destDir, NS
     
     NSUInteger curr = cdOffset;
     BOOL extractedAny = NO;
+    BOOL failedAny = NO;
     for (uint16_t idx = 0; idx < entriesCount; idx++) {
         if (curr + 46 > len) break;
         if (bytes[curr] != 0x50 || bytes[curr+1] != 0x4b || bytes[curr+2] != 0x01 || bytes[curr+3] != 0x02) break;
@@ -753,10 +840,15 @@ static BOOL ZENExtractZipFileWithBackup(NSString *zipPath, NSString *destDir, NS
             }
             if (wOk) {
                 extractedAny = YES;
+            } else {
+                failedAny = YES;
             }
+        } else if (!extractedData && (compSize > 0 || uncompSize > 0)) {
+            // Unsupported compression / corrupt entry with real payload.
+            failedAny = YES;
         }
     }
-    return extractedAny;
+    return extractedAny && !failedAny;
 }
 
 static BOOL ZENExtractZipFile(NSString *zipPath, NSString *destDir) {
@@ -923,197 +1015,91 @@ static void ZENSyncRemoteMedia(ZENConfig *c) {
 }
 
 // ── ZENSlotCell ────────────────────────────────────────────────────
-@interface ZENSlotCell : UITableViewCell
--(void)configure:(ZENSlot*)s idx:(NSInteger)idx;
--(void)setStatus:(NSString*)st color:(UIColor*)c;
-@property (copy) void(^onToggle)(BOOL);
-@property UIButton*injectBtn;
-@property UISwitch*sw;
-@property UILabel*statusLbl;
-@end
-@implementation ZENSlotCell {
-    UILabel *_num, *_name, *_desc;
-    UIImageView *_aimIcon;
-    UIView *_card, *_accentStrip, *_numBadge;
+static NSCache *ZENIconCache(void) {
+    static NSCache *cache = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cache = [[NSCache alloc] init];
+        cache.countLimit = 96;
+    });
+    return cache;
 }
--(instancetype)initWithStyle:(UITableViewCellStyle)s reuseIdentifier:(NSString*)r {
-    self = [super initWithStyle:s reuseIdentifier:r];
-    self.backgroundColor = UIColor.clearColor;
-    self.selectionStyle = UITableViewCellSelectionStyleNone;
-    
-    _card = [UIView new];
-    _card.translatesAutoresizingMaskIntoConstraints = NO;
-    _card.layer.cornerRadius = 20;
-    _card.layer.masksToBounds = NO;
-    [ZENTheme applyGlassCardToView:_card radius:20];
-    [self.contentView addSubview:_card];
-    
-    _accentStrip = [UIView new];
-    _accentStrip.translatesAutoresizingMaskIntoConstraints = NO;
-    _accentStrip.layer.cornerRadius = 2;
-    _accentStrip.clipsToBounds = YES;
-    [_card addSubview:_accentStrip];
-    
-    _numBadge = [UIView new];
-    _numBadge.translatesAutoresizingMaskIntoConstraints = NO;
-    _numBadge.layer.cornerRadius = 8;
-    _numBadge.layer.borderWidth = 0.8;
-    [_card addSubview:_numBadge];
-    
-    _num = [UILabel new];
-    _num.translatesAutoresizingMaskIntoConstraints = NO;
-    _num.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightBold];
-    [_numBadge addSubview:_num];
-    _aimIcon=[UIImageView new];_aimIcon.translatesAutoresizingMaskIntoConstraints=NO;_aimIcon.contentMode=UIViewContentModeScaleAspectFit;_aimIcon.image=[UIImage systemImageNamed:@"scope"];[_numBadge addSubview:_aimIcon];_num.hidden=YES;
-    
-    _name = [UILabel new];
-    _name.translatesAutoresizingMaskIntoConstraints = NO;
-    _name.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
-    _name.textColor = [ZENTheme silverHi];
-    [_card addSubview:_name];UIImageView*slotLogo=[UIImageView new];slotLogo.translatesAutoresizingMaskIntoConstraints=NO;slotLogo.image=ZENLogoImage();slotLogo.contentMode=UIViewContentModeScaleAspectFit;slotLogo.alpha=.10;[_card addSubview:slotLogo];
-    
-    _desc = [UILabel new];
-    _desc.translatesAutoresizingMaskIntoConstraints = NO;
-    _desc.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
-    _desc.textColor = [ZENTheme silverMid];
-    [_card addSubview:_desc];
-    
-    self.statusLbl = [UILabel new];
-    self.statusLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    self.statusLbl.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
-    self.statusLbl.textColor = ZENGray;
-    self.statusLbl.numberOfLines = 2;
-    [_card addSubview:self.statusLbl];
-    
-    self.sw=[UISwitch new];self.sw.translatesAutoresizingMaskIntoConstraints=NO;self.sw.hidden=YES;[self.sw addTarget:self action:@selector(swCh:) forControlEvents:UIControlEventValueChanged];[_card addSubview:self.sw];
-    self.injectBtn=[UIButton buttonWithType:UIButtonTypeSystem];self.injectBtn.translatesAutoresizingMaskIntoConstraints=NO;self.injectBtn.layer.cornerRadius=12;self.injectBtn.layer.borderWidth=1;self.injectBtn.backgroundColor=[UIColor colorWithWhite:1 alpha:0.10];self.injectBtn.layer.borderColor=[ZENTheme hairlineStrong].CGColor;[self.injectBtn setTitle:@"INJECT" forState:UIControlStateNormal];[self.injectBtn setTitleColor:[ZENTheme silverHi] forState:UIControlStateNormal];self.injectBtn.titleLabel.font=[UIFont systemFontOfSize:10.5 weight:UIFontWeightBlack];self.injectBtn.layer.shadowColor=[UIColor colorWithWhite:1 alpha:.22].CGColor;self.injectBtn.layer.shadowRadius=8;self.injectBtn.layer.shadowOpacity=.35;self.injectBtn.layer.shadowOffset=CGSizeZero;[self.injectBtn addTarget:self action:@selector(injectTap:) forControlEvents:UIControlEventTouchUpInside];[_card addSubview:self.injectBtn];
-    
-    [NSLayoutConstraint activateConstraints:@[
-        [_card.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:6],
-        [_card.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-6],
-        [_card.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:2],
-        [_card.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-2],
-        
-        [_accentStrip.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:8],
-        [_accentStrip.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor],
-        [_accentStrip.widthAnchor constraintEqualToConstant:3.5],
-        [_accentStrip.heightAnchor constraintEqualToAnchor:_card.heightAnchor multiplier:0.60],
-        
-        [_numBadge.leadingAnchor constraintEqualToAnchor:_accentStrip.trailingAnchor constant:11],
-        [_numBadge.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor],
-        [_numBadge.widthAnchor constraintEqualToConstant:34],
-        [_numBadge.heightAnchor constraintEqualToConstant:34],
-        [_num.centerXAnchor constraintEqualToAnchor:_numBadge.centerXAnchor],
-         [_aimIcon.centerXAnchor constraintEqualToAnchor:_numBadge.centerXAnchor],
-         [_aimIcon.centerYAnchor constraintEqualToAnchor:_numBadge.centerYAnchor],
-         [_aimIcon.widthAnchor constraintEqualToConstant:22],
-         [_aimIcon.heightAnchor constraintEqualToConstant:22],
-        [_num.centerYAnchor constraintEqualToAnchor:_numBadge.centerYAnchor],
-        
-        [_name.leadingAnchor constraintEqualToAnchor:_numBadge.trailingAnchor constant:12],
-        [_name.topAnchor constraintEqualToAnchor:_card.topAnchor constant:13],
-        [_name.trailingAnchor constraintEqualToAnchor:self.injectBtn.leadingAnchor constant:-10],
-        
-        [_desc.leadingAnchor constraintEqualToAnchor:_name.leadingAnchor],
-         [slotLogo.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-82],
-         [slotLogo.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor],
-         [slotLogo.widthAnchor constraintEqualToConstant:74],
-         [slotLogo.heightAnchor constraintEqualToConstant:74],
-        [_desc.topAnchor constraintEqualToAnchor:_name.bottomAnchor constant:2],
-        [_desc.trailingAnchor constraintEqualToAnchor:self.injectBtn.leadingAnchor constant:-10],
-        
-        [self.statusLbl.leadingAnchor constraintEqualToAnchor:_name.leadingAnchor],
-        [self.statusLbl.topAnchor constraintEqualToAnchor:_desc.bottomAnchor constant:3],
-        [self.statusLbl.trailingAnchor constraintEqualToAnchor:self.injectBtn.leadingAnchor constant:-10],
-        [self.statusLbl.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-11],
-        
-        [self.injectBtn.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor],
-         [self.injectBtn.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-12],
-         [self.injectBtn.widthAnchor constraintEqualToConstant:72],
-         [self.injectBtn.heightAnchor constraintEqualToConstant:34],
-        [self.sw.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-12],
-    ]];
-    return self;
-}
--(void)configure:(ZENSlot*)s idx:(NSInteger)idx {
-    _num.text=@"";_aimIcon.image=[UIImage systemImageNamed:@"scope"];
-    _num.font=[UIFont systemFontOfSize:1];
-    _aimIcon.tintColor=s.locked?[ZENTheme silverMute]:[ZENTheme silver];
-    _numBadge.hidden = NO;
-    _numBadge.layer.cornerRadius = 11;
-    _numBadge.layer.borderWidth = 1.0;
-    _numBadge.backgroundColor = s.locked ? [UIColor colorWithWhite:1.0 alpha:0.04] : [UIColor colorWithWhite:1.0 alpha:0.12];
-    _numBadge.layer.borderColor = s.locked ? [ZENTheme hairlineSoft].CGColor : [ZENTheme hairlineStrong].CGColor;
 
-    _name.text = s.name;
-    _name.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightBlack];
-    _desc.text = s.desc;
-    _desc.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightSemibold];
-    _desc.textColor = [ZENTheme silverMid];
-    self.sw.on = NO;
-    self.sw.enabled = !s.locked;
-    self.sw.alpha = s.locked ? 0.30 : 1.0;
-    [ZENTheme styleSwitch:self.sw];
-    self.statusLbl.text = s.locked ? @"● RESTRICTED" : @"● READY";
-    self.statusLbl.font = [UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightBold];
-    self.statusLbl.textColor = s.locked ? [ZENTheme danger] : [ZENTheme silverMid];
+// Loads a dashboard icon into an image view. Supports base64/percent data: URLs
+// (uploaded function/game/category icons) and remote http(s) icons with
+// cache-busting + local cache bypass + a reuse guard so recycled cells never show
+// a stale icon. When the URL is empty or fails the placeholder stays visible.
+static void ZENLoadIconIntoImageView(UIImageView *imageView, NSString *rawURL, UIImage *placeholder, UIColor *placeholderTint) {
+    if (!imageView) return;
+    imageView.image = placeholder;
+    imageView.tintColor = placeholderTint;
+    NSString *tokenURL = [rawURL isKindOfClass:NSString.class] ? rawURL : @"";
+    NSString *token = [NSString stringWithFormat:@"%@|%lu", tokenURL, (unsigned long)tokenURL.hash];
+    imageView.accessibilityIdentifier = token;
+    NSString *urlStr = [rawURL isKindOfClass:NSString.class] ? [rawURL stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] : @"";
+    if (!urlStr.length) return;
 
-    _accentStrip.hidden = NO;
-    _accentStrip.backgroundColor = s.locked ? [UIColor colorWithWhite:0.45 alpha:0.30] : [ZENTheme silver];
-    _accentStrip.layer.shadowColor = (s.locked ? UIColor.clearColor : [ZENTheme silver]).CGColor;
-    _accentStrip.layer.shadowRadius = 7;
-    _accentStrip.layer.shadowOpacity = s.locked ? 0.0 : 0.75;
-    _accentStrip.layer.shadowOffset = CGSizeZero;
-
-    // Glass card: blur + hairline are provided by ZENTheme; keep fill clear.
-    _card.backgroundColor = UIColor.clearColor;
-    _card.layer.borderColor = s.locked ? [ZENTheme hairlineSoft].CGColor : [ZENTheme hairline].CGColor;
-    _card.layer.borderWidth = 1.0;
-    _card.layer.cornerRadius = 20;
-    _card.layer.shadowColor = [UIColor blackColor].CGColor;
-    _card.layer.shadowRadius = 16;
-    _card.layer.shadowOpacity = s.locked ? 0.20 : 0.42;
-    _card.layer.shadowOffset = CGSizeMake(0, 8);
-
-    _name.textColor=s.locked?[ZENTheme silverMute]:[ZENTheme silverHi];
-    self.injectBtn.enabled=!s.locked;self.injectBtn.alpha=s.locked?.38:1.0;
-    [self.injectBtn setTitleColor:(s.locked?[ZENTheme silverMute]:[ZENTheme silverHi]) forState:UIControlStateNormal];
-    self.injectBtn.backgroundColor=s.locked?[UIColor colorWithWhite:1 alpha:0.04]:[UIColor colorWithWhite:1 alpha:0.10];
-    self.injectBtn.layer.borderColor=s.locked?[ZENTheme hairlineSoft].CGColor:[ZENTheme hairlineStrong].CGColor;
-    self.injectBtn.layer.shadowOpacity = s.locked ? 0.0 : 0.30;
-}
--(void)setStatus:(NSString*)st color:(UIColor*)c{
-    self.statusLbl.text=st;self.statusLbl.textColor=c?:[ZENTheme silverMid];
-    BOOL injected=[st.uppercaseString containsString:@"INJECTED"];
-    if(injected){ self.sw.on = YES; self.injectBtn.backgroundColor=[ZENGreen colorWithAlphaComponent:.14]; self.injectBtn.layer.borderColor=[ZENGreen colorWithAlphaComponent:.75].CGColor; [self.injectBtn setTitleColor:ZENGreen forState:UIControlStateNormal]; self.injectBtn.layer.shadowColor=ZENGreen.CGColor; self.injectBtn.layer.shadowRadius=8; self.injectBtn.layer.shadowOpacity=.28; [self.injectBtn setTitle:@"INJECTED" forState:UIControlStateNormal]; }
-    else if(!self.sw.isOn){ self.injectBtn.backgroundColor=[UIColor colorWithWhite:1 alpha:0.10]; self.injectBtn.layer.borderColor=[ZENTheme hairlineStrong].CGColor; [self.injectBtn setTitleColor:[ZENTheme silverHi] forState:UIControlStateNormal]; [self.injectBtn setTitle:@"INJECT" forState:UIControlStateNormal]; self.injectBtn.layer.shadowColor=[UIColor colorWithWhite:1 alpha:.22].CGColor; self.injectBtn.layer.shadowRadius=8; self.injectBtn.layer.shadowOpacity=.30; }
-    if (self.sw.isOn) {
-        _accentStrip.backgroundColor = ZENGreen;
-        _accentStrip.layer.shadowColor = ZENGreen.CGColor;
-        _numBadge.backgroundColor = [ZENGreen colorWithAlphaComponent:0.16];
-        _numBadge.layer.borderColor = [ZENGreen colorWithAlphaComponent:0.60].CGColor;
-        _aimIcon.tintColor=ZENGreen;
-        _card.layer.borderColor = [ZENGreen colorWithAlphaComponent:0.45].CGColor;
-        _card.layer.shadowColor = [UIColor blackColor].CGColor;
-        _card.layer.shadowOpacity = 0.42;
-    } else {
-        _accentStrip.backgroundColor = [ZENTheme silver];
-        _accentStrip.layer.shadowColor = [ZENTheme silver].CGColor;
-        _numBadge.backgroundColor = [UIColor colorWithWhite:1 alpha:0.12];
-        _numBadge.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
-        _aimIcon.tintColor=[ZENTheme silver];
-        _card.layer.borderColor = [ZENTheme hairline].CGColor;
-        _card.layer.shadowColor = [UIColor blackColor].CGColor;
-        _card.layer.shadowOpacity = 0.42;
+    if ([urlStr.lowercaseString hasPrefix:@"data:image/"]) {
+        NSRange comma = [urlStr rangeOfString:@","];
+        if (comma.location == NSNotFound) return;
+        NSString *meta = [[urlStr substringToIndex:comma.location] lowercaseString];
+        NSString *payload = [urlStr substringFromIndex:comma.location + 1];
+        NSData *bytes = nil;
+        if ([meta containsString:@";base64"]) {
+            bytes = [[NSData alloc] initWithBase64EncodedString:payload options:NSDataBase64DecodingIgnoreUnknownCharacters];
+        } else {
+            NSString *decoded = [payload stringByRemovingPercentEncoding];
+            bytes = [decoded dataUsingEncoding:NSUTF8StringEncoding];
+        }
+        UIImage *img = bytes.length ? [UIImage imageWithData:bytes] : nil;
+        if (img) {
+            imageView.image = img;
+            imageView.tintColor = nil;
+        }
+        return;
     }
+
+    if (![urlStr.lowercaseString hasPrefix:@"http://"] && ![urlStr.lowercaseString hasPrefix:@"https://"]) {
+        if ([urlStr hasPrefix:@"/"]) urlStr = [kServerBase stringByAppendingString:urlStr];
+        else urlStr = [NSString stringWithFormat:@"%@/%@", kServerBase, urlStr];
+    }
+    UIImage *cached = [ZENIconCache() objectForKey:urlStr];
+    if (cached) {
+        imageView.image = cached;
+        imageView.tintColor = nil;
+        return;
+    }
+    NSString *fetchURL = urlStr;
+    if (![fetchURL containsString:@"zen_v="]) {
+        NSString *sep = [fetchURL containsString:@"?"] ? @"&" : @"?";
+        fetchURL = [fetchURL stringByAppendingFormat:@"%@zen_v=%ld", sep, (long)[[NSDate date] timeIntervalSince1970]];
+    }
+    NSURL *u = [NSURL URLWithString:fetchURL];
+    if (!u) return;
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:u];
+    [req setCachePolicy:NSURLRequestReloadIgnoringLocalAndRemoteCacheData];
+    req.timeoutInterval = 15.0;
+    [req setValue:@"no-cache, no-store, must-revalidate" forHTTPHeaderField:@"Cache-Control"];
+    [req setValue:@"no-cache" forHTTPHeaderField:@"Pragma"];
+    NSString *authKey = [[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey] ?: @"";
+    if (authKey.length) [req setValue:authKey forHTTPHeaderField:@"X-Auth-Key"];
+    [req setValue:ZENGetHWID() forHTTPHeaderField:@"X-HWID"];
+    [req setValue:@"ZENInjectorApp/3.4" forHTTPHeaderField:@"User-Agent"];
+    NSString *guardToken = token;
+    [[ZENSecureSession() dataTaskWithRequest:req completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+        if (!d.length || e) return;
+        NSInteger status = [r isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)r).statusCode : 200;
+        if (status < 200 || status >= 300) return;
+        UIImage *img = [UIImage imageWithData:d];
+        if (!img) return;
+        [ZENIconCache() setObject:img forKey:urlStr];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (![imageView.accessibilityIdentifier isEqualToString:guardToken]) return;
+            imageView.image = img;
+            imageView.tintColor = nil;
+        });
+    }] resume];
 }
--(void)injectTap:(UIButton*)b{
-    if(!self.onToggle || !self.injectBtn.enabled) return;
-    BOOL injected = [self.injectBtn.titleLabel.text.uppercaseString containsString:@"INJECTED"];
-    self.onToggle(!injected);
-}
--(void)swCh:(UISwitch*)s{if(self.onToggle)self.onToggle(s.isOn);}
-@end
 
 static UIImage* ZENFixOrientation(UIImage* src) {
     if (!src) return nil;
@@ -1125,35 +1111,319 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     return normalized ?: src;
 }
 
-// ── ZENPhotoCell ───────────────────────────────────────────────────
-@interface ZENPhotoCell : UITableViewCell
+@interface ZENSlotCell : UITableViewCell
 -(void)configure:(ZENSlot*)s idx:(NSInteger)idx;
 -(void)setStatus:(NSString*)st color:(UIColor*)c;
+-(void)setToggleOn:(BOOL)on;
+-(void)setBusy:(BOOL)busy;
 @property (copy) void(^onToggle)(BOOL);
 @property UISwitch*sw;
 @property UILabel*statusLbl;
 @end
-@implementation ZENPhotoCell{UILabel*_name,*_desc,*_num;UIImageView*_photo;UIView*_card;}
--(instancetype)initWithStyle:(UITableViewCellStyle)s reuseIdentifier:(NSString*)r{
-    self=[super initWithStyle:s reuseIdentifier:r];
-    self.backgroundColor=UIColor.clearColor;self.selectionStyle=0;
-    _card=[UIView new];_card.translatesAutoresizingMaskIntoConstraints=NO;
-    [ZENTheme applyGlassCardToView:_card radius:20];[self.contentView addSubview:_card];
-    _num=[UILabel new];_num.translatesAutoresizingMaskIntoConstraints=NO;
-    _num.font=[UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightBold];
-    _num.textColor=[UIColor colorWithWhite:1 alpha:.22];[_card addSubview:_num];
-    _name=[UILabel new];_name.translatesAutoresizingMaskIntoConstraints=NO;
-    _name.font=[UIFont systemFontOfSize:15.5 weight:UIFontWeightBlack];_name.textColor=[ZENTheme silverHi];[_card addSubview:_name];
-    _desc=[UILabel new];_desc.translatesAutoresizingMaskIntoConstraints=NO;
-    _desc.font=[UIFont systemFontOfSize:12 weight:UIFontWeightMedium];_desc.textColor=[ZENTheme silverMid];[_card addSubview:_desc];
-    self.statusLbl=[UILabel new];self.statusLbl.translatesAutoresizingMaskIntoConstraints=NO;
-    self.statusLbl.font=[UIFont systemFontOfSize:11 weight:UIFontWeightMedium];self.statusLbl.textColor=[ZENTheme silverMid];[_card addSubview:self.statusLbl];
-    self.sw=[UISwitch new];self.sw.translatesAutoresizingMaskIntoConstraints=NO;
-    [ZENTheme styleSwitch:self.sw];self.sw.transform=CGAffineTransformMakeScale(.75,.75);
-    [self.sw addTarget:self action:@selector(swCh:) forControlEvents:UIControlEventValueChanged];[_card addSubview:self.sw];
-    _photo=[UIImageView new];_photo.translatesAutoresizingMaskIntoConstraints=NO;
-    _photo.contentMode=UIViewContentModeScaleAspectFit;_photo.clipsToBounds=YES;
-    _photo.layer.cornerRadius=14;_photo.layer.borderWidth=1;_photo.layer.borderColor=[ZENTheme hairlineSoft].CGColor;_photo.backgroundColor=[ZENTheme black12];[_card addSubview:_photo];
+@implementation ZENSlotCell {
+    UILabel *_num, *_name, *_desc, *_onOffLbl;
+    UIImageView *_aimIcon, *_customIcon;
+    UIView *_card, *_accentStrip, *_numBadge;
+    BOOL _locked;
+    BOOL _busy;
+}
+-(instancetype)initWithStyle:(UITableViewCellStyle)s reuseIdentifier:(NSString*)r {
+    self = [super initWithStyle:s reuseIdentifier:r];
+    self.backgroundColor = UIColor.clearColor;
+    self.selectionStyle = UITableViewCellSelectionStyleNone;
+
+    _card = [UIView new];
+    _card.translatesAutoresizingMaskIntoConstraints = NO;
+    _card.layer.cornerRadius = 20;
+    _card.layer.masksToBounds = NO;
+    [ZENTheme applyGlassCardToView:_card radius:20];
+    [self.contentView addSubview:_card];
+
+    _accentStrip = [UIView new];
+    _accentStrip.translatesAutoresizingMaskIntoConstraints = NO;
+    _accentStrip.layer.cornerRadius = 2;
+    _accentStrip.clipsToBounds = YES;
+    [_card addSubview:_accentStrip];
+
+    _numBadge = [UIView new];
+    _numBadge.translatesAutoresizingMaskIntoConstraints = NO;
+    _numBadge.layer.cornerRadius = 11;
+    _numBadge.layer.borderWidth = 1.0;
+    [_card addSubview:_numBadge];
+
+    _num = [UILabel new];
+    _num.translatesAutoresizingMaskIntoConstraints = NO;
+    _num.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightBold];
+    [_numBadge addSubview:_num];
+    _aimIcon = [UIImageView new];
+    _aimIcon.translatesAutoresizingMaskIntoConstraints = NO;
+    _aimIcon.contentMode = UIViewContentModeScaleAspectFit;
+    _aimIcon.image = [UIImage systemImageNamed:@"scope"];
+    [_numBadge addSubview:_aimIcon];
+    _num.hidden = YES;
+
+    _customIcon = [UIImageView new];
+    _customIcon.translatesAutoresizingMaskIntoConstraints = NO;
+    _customIcon.contentMode = UIViewContentModeScaleAspectFit;
+    _customIcon.clipsToBounds = YES;
+    _customIcon.layer.cornerRadius = 9;
+    _customIcon.backgroundColor = UIColor.clearColor;
+    _customIcon.hidden = YES;
+    [_numBadge addSubview:_customIcon];
+
+    _name = [UILabel new];
+    _name.translatesAutoresizingMaskIntoConstraints = NO;
+    _name.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
+    _name.textColor = [ZENTheme silverHi];
+    [_card addSubview:_name];
+    UIImageView *slotLogo = [UIImageView new];
+    slotLogo.translatesAutoresizingMaskIntoConstraints = NO;
+    slotLogo.image = ZENLogoImage();
+    slotLogo.contentMode = UIViewContentModeScaleAspectFit;
+    slotLogo.alpha = .10;
+    slotLogo.tag = 7788;
+    [_card addSubview:slotLogo];
+
+    _desc = [UILabel new];
+    _desc.translatesAutoresizingMaskIntoConstraints = NO;
+    _desc.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+    _desc.textColor = [ZENTheme silverMid];
+    [_card addSubview:_desc];
+
+    self.statusLbl = [UILabel new];
+    self.statusLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    self.statusLbl.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
+    self.statusLbl.textColor = [ZENTheme silverMid];
+    self.statusLbl.numberOfLines = 2;
+    [_card addSubview:self.statusLbl];
+
+    self.sw = [UISwitch new];
+    self.sw.translatesAutoresizingMaskIntoConstraints = NO;
+    [ZENTheme styleSwitch:self.sw];
+    self.sw.transform = CGAffineTransformMakeScale(0.82, 0.82);
+    [self.sw addTarget:self action:@selector(swCh:) forControlEvents:UIControlEventValueChanged];
+    [_card addSubview:self.sw];
+
+    _onOffLbl = [UILabel new];
+    _onOffLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    _onOffLbl.text = @"OFF";
+    _onOffLbl.font = [UIFont monospacedSystemFontOfSize:8.5 weight:UIFontWeightBold];
+    _onOffLbl.textColor = [ZENTheme silverMute];
+    _onOffLbl.textAlignment = NSTextAlignmentCenter;
+    [_card addSubview:_onOffLbl];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [_card.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:6],
+        [_card.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-6],
+        [_card.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:2],
+        [_card.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-2],
+
+        [_accentStrip.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:8],
+        [_accentStrip.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor],
+        [_accentStrip.widthAnchor constraintEqualToConstant:3.5],
+        [_accentStrip.heightAnchor constraintEqualToAnchor:_card.heightAnchor multiplier:0.60],
+
+        [_numBadge.leadingAnchor constraintEqualToAnchor:_accentStrip.trailingAnchor constant:11],
+        [_numBadge.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor],
+        [_numBadge.widthAnchor constraintEqualToConstant:34],
+        [_numBadge.heightAnchor constraintEqualToConstant:34],
+        [_num.centerXAnchor constraintEqualToAnchor:_numBadge.centerXAnchor],
+        [_aimIcon.centerXAnchor constraintEqualToAnchor:_numBadge.centerXAnchor],
+        [_aimIcon.centerYAnchor constraintEqualToAnchor:_numBadge.centerYAnchor],
+        [_aimIcon.widthAnchor constraintEqualToConstant:22],
+        [_aimIcon.heightAnchor constraintEqualToConstant:22],
+        [_num.centerYAnchor constraintEqualToAnchor:_numBadge.centerYAnchor],
+        [_customIcon.centerXAnchor constraintEqualToAnchor:_numBadge.centerXAnchor],
+        [_customIcon.centerYAnchor constraintEqualToAnchor:_numBadge.centerYAnchor],
+        [_customIcon.widthAnchor constraintEqualToConstant:28],
+        [_customIcon.heightAnchor constraintEqualToConstant:28],
+
+        [_name.leadingAnchor constraintEqualToAnchor:_numBadge.trailingAnchor constant:12],
+        [_name.topAnchor constraintEqualToAnchor:_card.topAnchor constant:13],
+        [_name.trailingAnchor constraintEqualToAnchor:self.sw.leadingAnchor constant:-10],
+
+        [_desc.leadingAnchor constraintEqualToAnchor:_name.leadingAnchor],
+        [slotLogo.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-82],
+        [slotLogo.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor],
+        [slotLogo.widthAnchor constraintEqualToConstant:74],
+        [slotLogo.heightAnchor constraintEqualToConstant:74],
+        [_desc.topAnchor constraintEqualToAnchor:_name.bottomAnchor constant:2],
+        [_desc.trailingAnchor constraintEqualToAnchor:self.sw.leadingAnchor constant:-10],
+
+        [self.statusLbl.leadingAnchor constraintEqualToAnchor:_name.leadingAnchor],
+        [self.statusLbl.topAnchor constraintEqualToAnchor:_desc.bottomAnchor constant:3],
+        [self.statusLbl.trailingAnchor constraintEqualToAnchor:self.sw.leadingAnchor constant:-10],
+        [self.statusLbl.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-11],
+
+        [self.sw.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor constant:-7],
+        [self.sw.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-12],
+
+        [_onOffLbl.topAnchor constraintEqualToAnchor:self.sw.bottomAnchor constant:-1],
+        [_onOffLbl.centerXAnchor constraintEqualToAnchor:self.sw.centerXAnchor],
+        [_onOffLbl.widthAnchor constraintEqualToConstant:52],
+    ]];
+    return self;
+}
+-(void)configure:(ZENSlot*)s idx:(NSInteger)idx {
+    _locked = s.locked;
+    _busy = NO;
+    _num.text = @"";
+    _aimIcon.image = [UIImage systemImageNamed:@"scope"];
+    _aimIcon.tintColor = s.locked ? [ZENTheme silverMute] : [ZENTheme silver];
+    _num.hidden = YES;
+    _numBadge.hidden = NO;
+
+    _name.text = s.name;
+    _name.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightBlack];
+    _desc.text = s.desc;
+    _desc.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightSemiBold];
+    _desc.textColor = [ZENTheme silverMid];
+
+    // Function icon from the dashboard (data URL) or remote icon; fallback to scope glyph.
+    NSString *iconURL = [s.imageUrl isKindOfClass:NSString.class] ? s.imageUrl : @"";
+    _customIcon.image = nil;
+    _customIcon.accessibilityIdentifier = nil;
+    if (iconURL.length > 0) {
+        _customIcon.hidden = NO;
+        _aimIcon.hidden = YES;
+        UIImage *scopeFallback = [UIImage systemImageNamed:@"scope"];
+        ZENLoadIconIntoImageView(_customIcon, iconURL, scopeFallback, s.locked ? [ZENTheme silverMute] : [ZENTheme silver]);
+    } else {
+        _customIcon.hidden = YES;
+        _aimIcon.hidden = NO;
+    }
+
+    self.sw.on = NO;
+    self.sw.enabled = !s.locked;
+    self.sw.alpha = s.locked ? 0.30 : 1.0;
+    [ZENTheme styleSwitch:self.sw];
+    self.statusLbl.text = s.locked ? @"RESTRICTED" : @"OFF - READY";
+    self.statusLbl.font = [UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightBold];
+    self.statusLbl.textColor = s.locked ? [ZENTheme danger] : [ZENTheme silverMid];
+
+    _accentStrip.hidden = NO;
+    [self setToggleOn:NO];
+
+    _card.backgroundColor = UIColor.clearColor;
+    _card.layer.borderWidth = 1.0;
+    _card.layer.cornerRadius = 20;
+    _card.layer.shadowColor = [UIColor blackColor].CGColor;
+    _card.layer.shadowRadius = 16;
+    _card.layer.shadowOpacity = s.locked ? 0.20 : 0.42;
+    _card.layer.shadowOffset = CGSizeMake(0, 8);
+
+    _name.textColor = s.locked ? [ZENTheme silverMute] : [ZENTheme silverHi];
+    [self setBusy:NO];
+}
+-(void)setToggleOn:(BOOL)on {
+    self.sw.on = on;
+    _onOffLbl.text = on ? @"ON" : (self.sw.enabled ? @"OFF" : @"LOCKED");
+    if (on) {
+        _onOffLbl.textColor = ZENGreen;
+        _accentStrip.backgroundColor = ZENGreen;
+        _accentStrip.layer.shadowColor = ZENGreen.CGColor;
+        _accentStrip.layer.shadowRadius = 7;
+        _accentStrip.layer.shadowOpacity = 0.75;
+        _accentStrip.layer.shadowOffset = CGSizeZero;
+        _numBadge.backgroundColor = [ZENGreen colorWithAlphaComponent:0.16];
+        _numBadge.layer.borderColor = [ZENGreen colorWithAlphaComponent:0.60].CGColor;
+        _aimIcon.tintColor = ZENGreen;
+        _card.layer.borderColor = [ZENGreen colorWithAlphaComponent:0.45].CGColor;
+    } else {
+        _onOffLbl.textColor = _locked ? [ZENTheme danger] : [ZENTheme silverMute];
+        _accentStrip.backgroundColor = _locked ? [UIColor colorWithWhite:0.45 alpha:0.30] : [ZENTheme silver];
+        _accentStrip.layer.shadowColor = (_locked ? UIColor.clearColor : [ZENTheme silver]).CGColor;
+        _accentStrip.layer.shadowRadius = 7;
+        _accentStrip.layer.shadowOpacity = _locked ? 0.0 : 0.75;
+        _accentStrip.layer.shadowOffset = CGSizeZero;
+        _numBadge.backgroundColor = _locked ? [UIColor colorWithWhite:1 alpha:0.04] : [UIColor colorWithWhite:1 alpha:0.12];
+        _numBadge.layer.borderColor = (_locked ? [ZENTheme hairlineSoft] : [ZENTheme hairlineStrong]).CGColor;
+        _aimIcon.tintColor = _locked ? [ZENTheme silverMute] : [ZENTheme silver];
+        _card.layer.borderColor = (_locked ? [ZENTheme hairlineSoft] : [ZENTheme hairline]).CGColor;
+    }
+}
+-(void)setBusy:(BOOL)busy {
+    _busy = busy;
+    self.sw.enabled = !_locked && !busy;
+    self.sw.alpha = _locked ? 0.30 : (busy ? 0.55 : 1.0);
+    _onOffLbl.alpha = busy ? 0.55 : 1.0;
+    if (!busy && !self.sw.isOn) _onOffLbl.text = _locked ? @"LOCKED" : @"OFF";
+}
+-(void)setStatus:(NSString*)st color:(UIColor*)c {
+    self.statusLbl.text = st;
+    self.statusLbl.textColor = c ?: [ZENTheme silverMid];
+}
+-(void)swCh:(UISwitch*)s {
+    if (self.onToggle) self.onToggle(s.isOn);
+}
+@end
+
+@interface ZENPhotoCell : UITableViewCell
+-(void)configure:(ZENSlot*)s idx:(NSInteger)idx;
+-(void)setStatus:(NSString*)st color:(UIColor*)c;
+-(void)setToggleOn:(BOOL)on;
+-(void)setBusy:(BOOL)busy;
+@property (copy) void(^onToggle)(BOOL);
+@property UISwitch*sw;
+@property UILabel*statusLbl;
+@end
+@implementation ZENPhotoCell {
+    UILabel *_name, *_desc, *_num, *_onOffLbl;
+    UIImageView *_photo;
+    UIView *_card;
+    BOOL _locked;
+    BOOL _busy;
+}
+-(instancetype)initWithStyle:(UITableViewCellStyle)s reuseIdentifier:(NSString*)r {
+    self = [super initWithStyle:s reuseIdentifier:r];
+    self.backgroundColor = UIColor.clearColor;
+    self.selectionStyle = UITableViewCellSelectionStyleNone;
+    _card = [UIView new];
+    _card.translatesAutoresizingMaskIntoConstraints = NO;
+    [ZENTheme applyGlassCardToView:_card radius:20];
+    [self.contentView addSubview:_card];
+    _num = [UILabel new];
+    _num.translatesAutoresizingMaskIntoConstraints = NO;
+    _num.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightBold];
+    _num.textColor = [UIColor colorWithWhite:1 alpha:.22];
+    [_card addSubview:_num];
+    _name = [UILabel new];
+    _name.translatesAutoresizingMaskIntoConstraints = NO;
+    _name.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightBlack];
+    _name.textColor = [ZENTheme silverHi];
+    [_card addSubview:_name];
+    _desc = [UILabel new];
+    _desc.translatesAutoresizingMaskIntoConstraints = NO;
+    _desc.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    _desc.textColor = [ZENTheme silverMid];
+    [_card addSubview:_desc];
+    self.statusLbl = [UILabel new];
+    self.statusLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    self.statusLbl.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
+    self.statusLbl.textColor = [ZENTheme silverMid];
+    [_card addSubview:self.statusLbl];
+    self.sw = [UISwitch new];
+    self.sw.translatesAutoresizingMaskIntoConstraints = NO;
+    [ZENTheme styleSwitch:self.sw];
+    self.sw.transform = CGAffineTransformMakeScale(.75, .75);
+    [self.sw addTarget:self action:@selector(swCh:) forControlEvents:UIControlEventValueChanged];
+    [_card addSubview:self.sw];
+    _onOffLbl = [UILabel new];
+    _onOffLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    _onOffLbl.text = @"OFF";
+    _onOffLbl.font = [UIFont monospacedSystemFontOfSize:8.5 weight:UIFontWeightBold];
+    _onOffLbl.textColor = [ZENTheme silverMute];
+    _onOffLbl.textAlignment = NSTextAlignmentCenter;
+    [_card addSubview:_onOffLbl];
+    _photo = [UIImageView new];
+    _photo.translatesAutoresizingMaskIntoConstraints = NO;
+    _photo.contentMode = UIViewContentModeScaleAspectFit;
+    _photo.clipsToBounds = YES;
+    _photo.layer.cornerRadius = 14;
+    _photo.layer.borderWidth = 1;
+    _photo.layer.borderColor = [ZENTheme hairlineSoft].CGColor;
+    _photo.backgroundColor = [ZENTheme black12];
+    [_card addSubview:_photo];
     [NSLayoutConstraint activateConstraints:@[
         [_card.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:4],
         [_card.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-4],
@@ -1166,65 +1436,83 @@ static UIImage* ZENFixOrientation(UIImage* src) {
         [_name.trailingAnchor constraintEqualToAnchor:self.sw.leadingAnchor constant:-8],
         [_desc.leadingAnchor constraintEqualToAnchor:_name.leadingAnchor],
         [_desc.topAnchor constraintEqualToAnchor:_name.bottomAnchor constant:2],
+        [_desc.trailingAnchor constraintEqualToAnchor:self.sw.leadingAnchor constant:-8],
         [self.statusLbl.leadingAnchor constraintEqualToAnchor:_name.leadingAnchor],
         [self.statusLbl.topAnchor constraintEqualToAnchor:_desc.bottomAnchor constant:2],
+        [self.statusLbl.trailingAnchor constraintEqualToAnchor:self.sw.leadingAnchor constant:-8],
         [self.sw.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-12],
-        [self.sw.topAnchor constraintEqualToAnchor:_card.topAnchor constant:12],
+        [self.sw.topAnchor constraintEqualToAnchor:_card.topAnchor constant:10],
+        [_onOffLbl.topAnchor constraintEqualToAnchor:self.sw.bottomAnchor constant:-3],
+        [_onOffLbl.centerXAnchor constraintEqualToAnchor:self.sw.centerXAnchor],
+        [_onOffLbl.widthAnchor constraintEqualToConstant:52],
         [_photo.topAnchor constraintEqualToAnchor:self.statusLbl.bottomAnchor constant:8],
         [_photo.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:12],
         [_photo.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-12],
-        [_photo.heightAnchor constraintEqualToConstant:170],
+        [_photo.heightAnchor constraintEqualToConstant:146],
         [_photo.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-12],
     ]];
     return self;
 }
--(void)configure:(ZENSlot*)s idx:(NSInteger)idx{
-    _num.text=[NSString stringWithFormat:@"%02ld",(long)(idx+1)];
-    _num.hidden=NO;
-    _name.text = [NSString stringWithFormat:@"%02ld. %@", (long)(idx+1), s.name];
-    _desc.text=s.desc;
-    self.sw.on=NO;
+-(void)configure:(ZENSlot*)s idx:(NSInteger)idx {
+    _locked = s.locked;
+    _busy = NO;
+    _num.text = [NSString stringWithFormat:@"%02ld", (long)(idx + 1)];
+    _num.hidden = NO;
+    _name.text = [NSString stringWithFormat:@"%02ld. %@", (long)(idx + 1), s.name];
+    _desc.text = s.desc;
+    self.sw.on = NO;
     self.sw.enabled = !s.locked;
     self.sw.alpha = s.locked ? 0.35 : 1.0;
-    self.statusLbl.text = s.locked ? @"Locked" : @"";
+    self.statusLbl.text = s.locked ? @"Locked" : @"OFF - READY";
     self.statusLbl.textColor = s.locked ? [ZENTheme danger] : [ZENTheme silverMid];
-    _photo.image=nil;
-    NSString *imgUrlStr = s.imageUrl ?: @"";
-    if ([imgUrlStr containsString:@"YOUR_SERVER_IP"]) {
-        imgUrlStr = [imgUrlStr stringByReplacingOccurrencesOfString:@"http://YOUR_SERVER_IP:YOUR_PORT" withString:kServerBase];
-        imgUrlStr = [imgUrlStr stringByReplacingOccurrencesOfString:@"http://YOUR_SERVER_IP:YOUR_PORT" withString:kServerBase];
+    [self setToggleOn:NO];
+
+    _photo.image = nil;
+    _photo.accessibilityIdentifier = nil;
+    NSString *imgUrlStr = [s.imageUrl isKindOfClass:NSString.class] ? s.imageUrl : @"";
+    if (imgUrlStr.length > 0 && ![imgUrlStr.lowercaseString hasPrefix:@"data:image/"] && ![imgUrlStr.lowercaseString hasPrefix:@"http://"] && ![imgUrlStr.lowercaseString hasPrefix:@"https://"]) {
+        if (![imgUrlStr hasPrefix:@"/"]) imgUrlStr = [NSString stringWithFormat:@"%@/%@", kServerBase, imgUrlStr];
+        else imgUrlStr = [NSString stringWithFormat:@"%@%@", kServerBase, imgUrlStr];
     }
-    if (imgUrlStr.length > 0 && ![imgUrlStr hasPrefix:@"http://"] && ![imgUrlStr hasPrefix:@"https://"]) {
-        if (![imgUrlStr hasPrefix:@"/"]) {
-            imgUrlStr = [NSString stringWithFormat:@"%@/%@", kServerBase, imgUrlStr];
-        } else {
-            imgUrlStr = [NSString stringWithFormat:@"%@%@", kServerBase, imgUrlStr];
-        }
-    }
-    if (!imgUrlStr.length && s.slotId > 0) {
+    // Legacy slots only: fall back to the numeric slot-cover endpoint. v2 function
+    // ids are hashed strings and never match the numeric cover route, so skip it.
+    if (!imgUrlStr.length && !s.v2Id.length && s.slotId > 0) {
         imgUrlStr = [NSString stringWithFormat:@"%@/slot-cover/3/%ld", kServerBase, (long)s.slotId];
     }
     if (imgUrlStr.length) {
-        NSMutableURLRequest *imgReq = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:imgUrlStr]];
-        [imgReq setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
-        imgReq.timeoutInterval = 15.0;
-        [imgReq setValue:[[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey] ?: @"" forHTTPHeaderField:@"X-Auth-Key"];
-        [imgReq setValue:ZENGetHWID() forHTTPHeaderField:@"X-HWID"];
-        [imgReq setValue:@"ZENInjectorApp/3.0" forHTTPHeaderField:@"User-Agent"];
-        [[ZENSecureSession() dataTaskWithRequest:imgReq completionHandler:^(NSData*d, NSURLResponse*r, NSError*e){
-            if(d && d.length > 100){
-                UIImage*raw=[UIImage imageWithData:d];
-                UIImage*img=ZENFixOrientation(raw);
-                if(img)dispatch_async(dispatch_get_main_queue(),^{self->_photo.image=img;});
-            }
-        }] resume];
+        ZENLoadIconIntoImageView(_photo, imgUrlStr, [UIImage systemImageNamed:@"photo"], [ZENTheme silverMute]);
+    }
+    [self setBusy:NO];
+}
+-(void)setToggleOn:(BOOL)on {
+    self.sw.on = on;
+    _onOffLbl.text = on ? @"ON" : (self.sw.enabled ? @"OFF" : @"LOCKED");
+    if (on) {
+        _onOffLbl.textColor = ZENGreen;
+        _card.layer.borderColor = [ZENGreen colorWithAlphaComponent:0.45].CGColor;
+        _photo.layer.borderColor = [ZENGreen colorWithAlphaComponent:0.45].CGColor;
+    } else {
+        _onOffLbl.textColor = _locked ? [ZENTheme danger] : [ZENTheme silverMute];
+        _card.layer.borderColor = (_locked ? [ZENTheme hairlineSoft] : [ZENTheme hairline]).CGColor;
+        _photo.layer.borderColor = [ZENTheme hairlineSoft].CGColor;
     }
 }
--(void)setStatus:(NSString*)st color:(UIColor*)c{self.statusLbl.text=st;self.statusLbl.textColor=c?:[ZENTheme silverMid];}
--(void)swCh:(UISwitch*)s{if(self.onToggle)self.onToggle(s.isOn);}
+-(void)setBusy:(BOOL)busy {
+    _busy = busy;
+    self.sw.enabled = !_locked && !busy;
+    self.sw.alpha = _locked ? 0.35 : (busy ? 0.55 : 1.0);
+    _onOffLbl.alpha = busy ? 0.55 : 1.0;
+    if (!busy && !self.sw.isOn) _onOffLbl.text = _locked ? @"LOCKED" : @"OFF";
+}
+-(void)setStatus:(NSString*)st color:(UIColor*)c {
+    self.statusLbl.text = st;
+    self.statusLbl.textColor = c ?: [ZENTheme silverMid];
+}
+-(void)swCh:(UISwitch*)s {
+    if (self.onToggle) self.onToggle(s.isOn);
+}
 @end
 
-// ── Animated GIF Decoder (ImageIO Native with Caching) ───────────────
 static NSCache *ZENGetGIFCache(void) {
     static NSCache *cache = nil;
     static dispatch_once_t onceToken;
@@ -1849,6 +2137,7 @@ static const NSInteger ZENScreenSettings  = 4;
     NSArray<ZENSlot*> *_v2Slots;          // bridged functions for the open category
     BOOL _usingV2Functions;
     BOOL _functionsLoading;
+    BOOL _categoriesLoading;
     NSDictionary *_selectedCategory;
     UILabel *_functionsStatusLbl;
     UIView *_drillBar;
@@ -1858,21 +2147,45 @@ static const NSInteger ZENScreenSettings  = 4;
     UIButton *_detailBack;
     NSString *_profileName;
     NSString *_profileAvatarPath;
+
+    // ON/OFF toggle state machine: at most ONE active function at a time.
+    BOOL _toggleBusy;                  // an apply/restore operation is in flight
+    NSString *_busyKey;                // key of the slot being applied/restored
+    BOOL _busyRequestedOn;             // switch position requested for _busyKey
+    NSString *_functionsError;         // last online functions load error (shown when list empty)
 }
 -(NSMutableSet<NSString*> *)activeSlotKeys {
     if (!_activeSlotKeys) _activeSlotKeys = [NSMutableSet set];
     return _activeSlotKeys;
 }
 -(NSString *)slotStateKey:(ZENSlot *)slot opt:(NSInteger)opt {
-    return [NSString stringWithFormat:@"%ld:%ld", (long)opt, (long)slot.slotId];
+    NSString *mode = self.selectedGameMode.length ? self.selectedGameMode : @"FFTH";
+    return [NSString stringWithFormat:@"%@:%ld:%ld", mode, (long)opt, (long)slot.slotId];
+}
+-(NSString *)activeSlotKey {
+    return [[self activeSlotKeys] anyObject];
 }
 -(BOOL)isSlotActive:(ZENSlot *)slot opt:(NSInteger)opt {
     return [[self activeSlotKeys] containsObject:[self slotStateKey:slot opt:opt]];
 }
+// Single-active invariant: activating a slot replaces any previously active key.
 -(void)setSlotActive:(ZENSlot *)slot opt:(NSInteger)opt active:(BOOL)active {
     NSString *key = [self slotStateKey:slot opt:opt];
-    if (active) [[self activeSlotKeys] addObject:key];
-    else [[self activeSlotKeys] removeObject:key];
+    if (active) {
+        [[self activeSlotKeys] removeAllObjects];
+        [[self activeSlotKeys] addObject:key];
+    } else {
+        [[self activeSlotKeys] removeObject:key];
+    }
+}
+-(NSInteger)optForCurrentTab {
+    if (_tab == 0) return 1;
+    if (_tab == 1) return 4;
+    if (_tab == 2) return 3;
+    return 5;
+}
+-(NSString *)cellStatusTextForON:(BOOL)on {
+    return on ? @"ON - ACTIVE" : @"OFF - READY";
 }
 -(void)dealloc{[_clockTimer invalidate];_clockTimer=nil;}
 -(UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleLightContent;}
@@ -2592,6 +2905,10 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 -(void)viewDidLoad{
     [super viewDidLoad];_tab=0;self.view.backgroundColor=ZENBg;
     self.selectedGameMode = nil;
+    // Clean restart: restore any patch files left over from the previous session so
+    // the app always starts with game files clean and every toggle OFF.
+    [[self activeSlotKeys] removeAllObjects];
+    ZENBeginBootRestoreCleanup();
     [self buildBackground];[self buildUI];[self loadConfig];
     [self showScreen:ZENScreenHome animated:NO];
     ZENPrewarmContainersAsync();
@@ -2609,15 +2926,20 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
                     ZENSyncRemoteMedia(c);
                     [s refreshAimNote];
                     [s processNotificationsAndNotice:c];
-                    // The dashboard is online-managed. Reload the list after every
-                    // background config refresh so newly added functions appear
-                    // without requiring an app restart.
-                    [s->_tv reloadData];
-                    [s->_tv layoutIfNeeded];
-                    [s refreshCurrentFunctionsSilently];
+                    // The dashboard is online-managed. Refresh games, categories and
+                    // the open category's functions so dashboard edits reach the app
+                    // without an app restart.
                 }
+                // v2 content endpoints are independent of the legacy config endpoint;
+                // refresh them even if the legacy config request failed transiently.
+                [s refreshAllOnlineContent];
             }];
         }
+    }];
+    [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification * _Nonnull note) {
+        __strong typeof(wself) s = wself;
+        if (!s) return;
+        [s loadConfig];
     }];
     [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification * _Nonnull note) {
         __strong typeof(wself) s = wself;
@@ -3886,8 +4208,15 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 }
 -(void)loadConfig{
     _connLbl.text=@"Connecting...";_connLbl.textColor=ZENGray;
+    // Manual / foreground refresh: drop cached remote icons so changed dashboard
+    // artwork is re-fetched instead of served from the in-memory image cache.
+    [ZENIconCache() removeAllObjects];
     [ZENConfig fetch:^(ZENConfig*c,NSError*e){
-        if(!c){self->_connLbl.text=@"Offline";self->_connLbl.textColor=UIColor.systemRedColor;return;}
+        if(!c){
+            self->_connLbl.text=@"Offline";self->_connLbl.textColor=UIColor.systemRedColor;
+            [self refreshAllOnlineContent];
+            return;
+        }
         self->_cfg=c;
         self->_connLbl.text=@"Connected";self->_connLbl.textColor=ZENGreen;
         [self applyOptionLocks];
@@ -3895,6 +4224,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [self refreshAimNote];
         [self processNotificationsAndNotice:c];
         [self->_tv reloadData];
+        [self refreshAllOnlineContent];
     }];
 }
 // ── Injection ─────────────────────────────────────────────────────
@@ -3924,6 +4254,8 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     s.desc = d ?: @"";
     s.locked = [f[@"locked"] boolValue];
     s.tier = @"user";
+    // Dashboard-managed function icon (data URL or remote URL), refreshed with every fetch.
+    s.imageUrl = [f[@"icon"] isKindOfClass:NSString.class] ? (NSString *)f[@"icon"] : @"";
     NSDictionary *file = [f[@"file"] isKindOfClass:NSDictionary.class] ? f[@"file"] : nil;
     NSString *fn = file[@"name"];
     if (![fn isKindOfClass:NSString.class] || !fn.length)
@@ -3949,9 +4281,48 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     if (_screen != ZENScreenFunctions) { _functionsStatusLbl.hidden = YES; return; }
     if ([self currentSlots].count > 0) { _functionsStatusLbl.hidden = YES; return; }
     _functionsStatusLbl.hidden = NO;
-    if (_functionsLoading) _functionsStatusLbl.text = @"Loading online functions…";
+    if (_functionsLoading) _functionsStatusLbl.text = @"Loading online functions...";
+    else if (_functionsError.length) _functionsStatusLbl.text = _functionsError;
     else if (_usingV2Functions) _functionsStatusLbl.text = @"No online functions in this category yet.";
     else _functionsStatusLbl.text = @"No functions available for this game.";
+}
+
+-(void)refreshAllOnlineContent {
+    [self loadGames];
+    if (_currentGameSlug.length) [self loadCategoriesForGame:_currentGameSlug silent:YES];
+    if (_screen == ZENScreenFunctions && _selectedCategory) [self fetchFunctionsForCategory:_selectedCategory silent:YES];
+}
+
+-(void)reconcileActiveSlotWithSlots:(NSArray<ZENSlot*>*)slots opt:(NSInteger)opt mode:(NSString*)mode {
+    NSString *ak = [self activeSlotKey];
+    if (!ak.length || _toggleBusy) return;
+    NSArray<NSString*> *pp = [ak componentsSeparatedByString:@":"];
+    if (pp.count != 3) return;
+    NSString *aMode = pp[0];
+    NSInteger aOpt = pp[1].integerValue;
+    NSInteger aSlot = pp[2].integerValue;
+    NSString *modeC = mode.length ? mode : @"FFTH";
+    if (![aMode isEqualToString:modeC] || aOpt != opt || aSlot <= 0) return;
+    BOOL found = NO;
+    for (ZENSlot *s in slots) {
+        if (s.slotId == aSlot) { found = YES; break; }
+    }
+    if (found) return;
+    // The active function disappeared from the dashboard: restore its original file
+    // instead of leaving an orphaned patch behind.
+    __weak ZENMainVC *ws = self;
+    dispatch_async(ZENFileOpQueue(), ^{
+        ZENRestoreResult res = ZENRestoreOriginalFilesForSlot(modeC, aOpt, aSlot, NULL);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong ZENMainVC *sv = ws; if (!sv) return;
+            if (res != ZENRestoreResultFailed) {
+                [[sv activeSlotKeys] removeAllObjects];
+                [sv reloadFunctionRows];
+                ZENPlay(@"remove");
+                [sv showZenHUD:@"REMOVED FUNCTION RESTORED"];
+            }
+        });
+    });
 }
 
 -(void)fetchFunctionsForCategory:(NSDictionary*)cat silent:(BOOL)silent {
@@ -3960,6 +4331,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     _selectedCategory = cat;
     if (!silent) {
         _functionsLoading = YES;
+        _functionsError = nil;
         _usingV2Functions = YES;
         _v2Slots = @[];
         [_tv reloadData];
@@ -3968,7 +4340,8 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     NSString *enc = [cid stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: cid;
     NSString *urlStr = [NSString stringWithFormat:@"%@/api/v2/categories/%@/functions", kServerBase, enc];
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlStr]];
-    [req setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
+    [req setCachePolicy:NSURLRequestReloadIgnoringLocalAndRemoteCacheData];
+    [req setValue:@"no-cache, no-store, must-revalidate" forHTTPHeaderField:@"Cache-Control"];
     req.timeoutInterval = 20.0;
     ZENSignRequest(req, ZENGetHWID());
     __weak ZENMainVC *ws = self;
@@ -3985,14 +4358,24 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
             if (![curId isEqualToString:cid]) return; // stale category response
             sv->_functionsLoading = NO;
             if (funcs) {
+                sv->_functionsError = nil;
                 NSString *catPath = [cat[@"path"] isKindOfClass:NSString.class] ? cat[@"path"] : @"";
                 NSMutableArray<ZENSlot*> *m = [NSMutableArray arrayWithCapacity:funcs.count];
                 for (id f in funcs)
                     if ([f isKindOfClass:NSDictionary.class]) [m addObject:[sv zenSlotFromV2Function:f categoryPath:catPath]];
                 sv->_v2Slots = m;
                 sv->_usingV2Functions = YES;
+                [sv reconcileActiveSlotWithSlots:m opt:[sv optForCurrentTab] mode:(sv.selectedGameMode ?: @"FFTH")];
                 [sv->_tv reloadData];
                 [sv updateFunctionsStatus];
+            } else if (sv->_usingV2Functions && (silent || sv->_v2Slots.count > 0 || sv->_screen == ZENScreenFunctions)) {
+                // Transient failure while refreshing: keep the current list instead of
+                // wiping it. If the list is still empty show a retry hint.
+                if (sv->_v2Slots.count == 0) {
+                    sv->_functionsError = @"Could not load functions. Pull to refresh.";
+                    [sv->_tv reloadData];
+                    [sv updateFunctionsStatus];
+                }
             } else {
                 [sv fallbackToLegacyFunctions];
             }
@@ -4002,6 +4385,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 
 -(void)fallbackToLegacyFunctions {
     _functionsLoading = NO;
+    _functionsError = nil;
     _usingV2Functions = NO;
     _v2Slots = nil;
     [_tv reloadData];
@@ -4013,9 +4397,10 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [self fetchFunctionsForCategory:_selectedCategory silent:YES];
 }
 -(void)functionsPullRefresh:(UIRefreshControl*)rc {
+    [ZENIconCache() removeAllObjects];
     [self loadConfig];
-    if (_selectedCategory) [self fetchFunctionsForCategory:_selectedCategory silent:YES];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    [self refreshAllOnlineContent];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [rc endRefreshing];
     });
 }
@@ -4086,257 +4471,422 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     });
 }
 
--(void)doInject:(ZENSlot*)slot dir:(NSString*)dir optNum:(NSInteger)opt ip:(NSIndexPath*)ip{
-    ZENSlotCell*cell=(ZENSlotCell*)[_tv cellForRowAtIndexPath:ip];
-    [cell setStatus:@"Downloading..." color:[UIColor systemYellowColor]];
-    NSString*autoUrl=[self zenSlotDownloadURL:slot opt:opt];
-    NSMutableURLRequest*req=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:autoUrl]];
+#pragma mark - ON/OFF Function Toggle Engine
+
+-(void)reloadFunctionRows {
+    if ([NSThread isMainThread]) {
+        [_tv reloadData];
+    } else {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self->_tv reloadData]; });
+    }
+}
+
+-(void)setCellStatus:(NSString*)st color:(UIColor*)c atIP:(NSIndexPath*)ip {
+    UITableViewCell *raw = [_tv cellForRowAtIndexPath:ip];
+    if ([raw isKindOfClass:ZENSlotCell.class]) [(ZENSlotCell*)raw setStatus:st color:c];
+    else if ([raw isKindOfClass:ZENPhotoCell.class]) [(ZENPhotoCell*)raw setStatus:st color:c];
+}
+
+-(void)finishToggleBusy {
+    _toggleBusy = NO;
+    _busyKey = nil;
+    _busyRequestedOn = NO;
+}
+
+// Applies a function patch into `dir` (download -> decrypt -> backup -> write ->
+// verify). Completion is always delivered on the main queue with honest success.
+-(void)applySlot:(ZENSlot*)slot opt:(NSInteger)opt dir:(NSString*)dir ip:(NSIndexPath*)ip completion:(void(^)(BOOL ok, NSString *diag, NSString *errMsg))completion {
+    [self setCellStatus:@"Downloading..." color:[UIColor systemYellowColor] atIP:ip];
+    NSString *autoUrl = [self zenSlotDownloadURL:slot opt:opt];
+    NSURL *autoNSURL = autoUrl.length ? [NSURL URLWithString:autoUrl] : nil;
+    if (!autoNSURL) {
+        if (completion) completion(NO, nil, @"No download link");
+        return;
+    }
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:autoNSURL];
     [req setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
     req.timeoutInterval = 20.0;
     ZENSignRequest(req, ZENGetHWID());
-    NSString*cDir=dir;NSIndexPath*cIP=ip;NSString*sName=slot.name;
-    __weak ZENMainVC*ws=self;
-    
-    void (^handleResult)(NSURL*, NSURLResponse*, NSError*) = ^(NSURL*tmp, NSURLResponse*resp, NSError*err){
-        NSHTTPURLResponse*hr=(NSHTTPURLResponse*)resp;
-        if(!tmp || err || hr.statusCode != 200){
-            dispatch_async(dispatch_get_main_queue(),^{
-                __strong ZENMainVC*sv=ws; if(!sv)return;
-                ZENSlotCell*c2=(ZENSlotCell*)[sv->_tv cellForRowAtIndexPath:cIP];
-                c2.sw.on=NO;
-                if(hr && hr.statusCode != 200){
-                    [c2 setStatus:[NSString stringWithFormat:@"Server %ld",(long)hr.statusCode] color:UIColor.systemRedColor];
-                } else {
-                    [c2 setStatus:@"Download failed" color:UIColor.systemRedColor];
-                }
-            });
+    NSString *cDir = dir;
+    NSString *mode = self.selectedGameMode ?: @"FFTH";
+
+    void (^handleResult)(NSURL*, NSURLResponse*, NSError*) = ^(NSURL *tmp, NSURLResponse *resp, NSError *err) {
+        NSHTTPURLResponse *hr = [resp isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse*)resp : nil;
+        if (!tmp || err || (hr && hr.statusCode != 200)) {
+            NSString *msg = (hr && hr.statusCode != 200) ? [NSString stringWithFormat:@"Server %ld", (long)hr.statusCode] : @"Download failed";
+            dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(NO, nil, msg); });
             return;
         }
-        
-        NSString*fn=hr.allHeaderFields[@"X-File-Name"]?:hr.allHeaderFields[@"x-file-name"]?:slot.fileName?:@"file";
-        NSFileManager*fm=NSFileManager.defaultManager;
-        ZENEnsureDirGranted(cDir);
-        NSString*dest=[cDir stringByAppendingPathComponent:fn];
-        
+        NSString *fn = hr.allHeaderFields[@"X-File-Name"] ?: hr.allHeaderFields[@"x-file-name"] ?: slot.fileName ?: @"file";
         BOOL isZip = [fn.lowercaseString hasSuffix:@".zip"] || [slot.fileName.lowercaseString hasSuffix:@".zip"];
-        NSData*data=ZENDecryptPayload([NSData dataWithContentsOfURL:tmp], hr);
-        NSString*writeErrMsg=nil;
-        NSString*writeDiag=nil;
-        NSError*writeErr=nil;
-        BOOL ok=NO;
-        
-        if (isZip && data && data.length > 22) {
-            NSString *tmpZipPath = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"temp_inject_%ld.zip", (long)slot.slotId]];
-            [data writeToFile:tmpZipPath atomically:YES];
-            ok = ZENExtractZipFileWithBackup(tmpZipPath, cDir, ws.selectedGameMode, opt, slot.slotId);
-            if (ok) writeDiag = [NSString stringWithFormat:@"zip %@", ZENContainerTagForPath(cDir)];
-            [fm removeItemAtPath:tmpZipPath error:nil];
-        } else if ([fn.lowercaseString hasPrefix:@"assetindexer"] && data.length >= 7 && memcmp(data.bytes, "UnityFS", 7) != 0) {
-            ok = NO;
-            writeErrMsg = @"Decrypt failed (bad header)";
-        } else {
-            ZENBackupOriginalFileIfNeeded(dest, ws.selectedGameMode, opt, slot.slotId);
-            if(data && data.length > 0){
-                ok = ZENWriteDataToTarget(dest, data, &writeDiag, &writeErrMsg);
-                if (ok && FFWorseQuerySupported()) {
-                    NSData *rb = wq_read(dest, data.length + 4096, nil);
-                    if (!rb || ![rb isEqualToData:data]) {
-                        wq_delete(dest, nil);
-                        ok = wq_create_file(dest, data, &writeErrMsg);
-                        if (ok) {
-                            rb = wq_read(dest, data.length + 4096, nil);
-                            if (!rb || ![rb isEqualToData:data]) {
-                                ok = NO;
-                                writeErrMsg = [NSString stringWithFormat:@"Verify mismatch (%lu/%lu)", (unsigned long)rb.length, (unsigned long)data.length];
+        NSData *data = ZENDecryptPayload([NSData dataWithContentsOfURL:tmp], hr);
+
+        // All file mutations run on the serial file queue so a launch cleanup can
+        // never race a new apply.
+        dispatch_async(ZENFileOpQueue(), ^{
+            NSFileManager *fm = NSFileManager.defaultManager;
+            ZENEnsureDirGranted(cDir);
+            NSString *dest = [cDir stringByAppendingPathComponent:fn];
+            NSString *writeErrMsg = nil;
+            NSString *writeDiag = nil;
+            NSError *writeErr = nil;
+            BOOL ok = NO;
+
+            if (isZip && data && data.length > 22) {
+                NSString *tmpZipPath = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"temp_inject_%ld.zip", (long)slot.slotId]];
+                [data writeToFile:tmpZipPath atomically:YES];
+                ok = ZENExtractZipFileWithBackup(tmpZipPath, cDir, mode, opt, slot.slotId);
+                if (ok) writeDiag = [NSString stringWithFormat:@"zip %@", ZENContainerTagForPath(cDir)];
+                [fm removeItemAtPath:tmpZipPath error:nil];
+            } else if ([fn.lowercaseString hasPrefix:@"assetindexer"] && data.length >= 7 && memcmp(data.bytes, "UnityFS", 7) != 0) {
+                ok = NO;
+                writeErrMsg = @"Decrypt failed (bad header)";
+            } else {
+                ZENBackupOriginalFileIfNeeded(dest, mode, opt, slot.slotId);
+                if (data && data.length > 0) {
+                    ok = ZENWriteDataToTarget(dest, data, &writeDiag, &writeErrMsg);
+                    if (ok && FFWorseQuerySupported()) {
+                        NSData *rb = wq_read(dest, data.length + 4096, nil);
+                        if (!rb || ![rb isEqualToData:data]) {
+                            wq_delete(dest, nil);
+                            ok = wq_create_file(dest, data, &writeErrMsg);
+                            if (ok) {
+                                rb = wq_read(dest, data.length + 4096, nil);
+                                if (!rb || ![rb isEqualToData:data]) {
+                                    ok = NO;
+                                    writeErrMsg = [NSString stringWithFormat:@"Verify mismatch (%lu/%lu)", (unsigned long)rb.length, (unsigned long)data.length];
+                                }
                             }
                         }
                     }
-                }
-                if (ok) chmod(dest.UTF8String, 0666);
-            } else if (FFWorseQuerySupported() && tmp.path.length > 0) {
-                ok = wq_write_from_file(dest, tmp.path, &writeErrMsg) || wq_create_file_from(dest, tmp.path, &writeErrMsg);
-                if (ok) writeDiag = [NSString stringWithFormat:@"file %@", ZENContainerTagForPath(dest)];
-            } else {
-                if([fm fileExistsAtPath:dest])[fm removeItemAtPath:dest error:nil];
-                ok=[fm moveItemAtURL:tmp toURL:[NSURL fileURLWithPath:dest] error:&writeErr];
-                if (!ok) writeErrMsg = writeErr.localizedDescription;
-            }
-        }
-        
-        dispatch_async(dispatch_get_main_queue(),^{
-            __strong ZENMainVC*sv=ws; if(!sv)return;
-            ZENSlotCell*c2=nil;
-            if(cIP.row < [sv.currentSlots count]) {
-                UITableViewCell *rawCell = [sv->_tv cellForRowAtIndexPath:cIP];
-                if([rawCell isKindOfClass:[ZENSlotCell class]]) c2 = (ZENSlotCell*)rawCell;
-            }
-            if(ok){
-                BOOL isBypassSlot = [sName.uppercaseString containsString:@"BYPASS"] || [sName.uppercaseString containsString:@"REMOVE"];
-                BOOL wasNew = (writeDiag && [writeDiag containsString:@"ex=0"]);
-                [sv setSlotActive:slot opt:opt active:YES];
-                [sv setSlotActive:slot opt:opt active:YES];
-                if(c2)[c2 setStatus:(wasNew ? @"● INJECTED (NEW)" : @"● INJECTED") color:ZENGreen]; ZENPlaySlotSound(slot.soundUrl, opt, slot.slotId, isBypassSlot);
-                [sv showPopup:sName];
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    __strong ZENMainVC *sv5 = ws;
-                    if (!sv5) return;
-                    [sv5 setSlotActive:slot opt:opt active:NO];
-                    ZENSlotCell *c5 = (ZENSlotCell *)[sv5->_tv cellForRowAtIndexPath:cIP];
-                    if (c5) {
-                        c5.sw.on = NO;
-                        [c5 setStatus:@"● READY" color:ZENRed];
-                        [c5.injectBtn setTitle:@"INJECT" forState:UIControlStateNormal];
-                        c5.injectBtn.backgroundColor = [ZENRed colorWithAlphaComponent:.08];
-                        c5.injectBtn.layer.borderColor = [ZENRed colorWithAlphaComponent:.65].CGColor;
-                        [c5.injectBtn setTitleColor:ZENRed forState:UIControlStateNormal];
-                        c5.injectBtn.layer.shadowOpacity = 0;
-                    }
-                });
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    __strong ZENMainVC *sv5 = ws;
-                    if (!sv5) return;
-                    [sv5 setSlotActive:slot opt:opt active:NO];
-                    ZENSlotCell *c5 = (ZENSlotCell *)[sv5->_tv cellForRowAtIndexPath:cIP];
-                    if (c5) {
-                        c5.sw.on = NO;
-                        [c5 setStatus:@"● READY" color:ZENRed];
-                        [c5.injectBtn setTitle:@"INJECT" forState:UIControlStateNormal];
-                        c5.injectBtn.backgroundColor = [ZENRed colorWithAlphaComponent:.08];
-                        c5.injectBtn.layer.borderColor = [ZENRed colorWithAlphaComponent:.65].CGColor;
-                        [c5.injectBtn setTitleColor:ZENRed forState:UIControlStateNormal];
-                        c5.injectBtn.layer.shadowOpacity = 0;
-                    }
-                });
-                
-                // No automatic backend restore/replace. After 5 seconds the UI
-                // returns to INJECT/READY, while the injected files remain in place.
-            } else {
-                if(c2){
-                    c2.sw.on=NO;
-                    [c2 setStatus:[NSString stringWithFormat:@"Write failed: %@", writeErrMsg ?: writeErr.localizedDescription ?: @"Error"] color:UIColor.systemRedColor];
+                    if (ok) chmod(dest.UTF8String, 0666);
+                } else if (FFWorseQuerySupported() && tmp.path.length > 0) {
+                    ok = wq_write_from_file(dest, tmp.path, &writeErrMsg) || wq_create_file_from(dest, tmp.path, &writeErrMsg);
+                    if (ok) writeDiag = [NSString stringWithFormat:@"file %@", ZENContainerTagForPath(dest)];
+                } else {
+                    if ([fm fileExistsAtPath:dest]) [fm removeItemAtPath:dest error:nil];
+                    ok = [fm moveItemAtURL:tmp toURL:[NSURL fileURLWithPath:dest] error:&writeErr];
+                    if (!ok) writeErrMsg = writeErr.localizedDescription ?: @"Write failed";
                 }
             }
+            if (!ok && slot.slotId > 0) {
+                // Roll back any partial write (e.g. multi-file zip) so a failed
+                // apply never leaves modified game files behind an OFF switch.
+                ZENRestoreOriginalFilesForSlot(mode, opt, slot.slotId, NULL);
+            }
+            if (!ok && !writeErrMsg.length) writeErrMsg = @"Write failed";
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (completion) completion(ok, writeDiag, ok ? nil : writeErrMsg);
+            });
         });
     };
-    
-    [[ZENSecureSession()downloadTaskWithRequest:req completionHandler:^(NSURL*tmp,NSURLResponse*resp,NSError*err){
-        NSHTTPURLResponse*hr=(NSHTTPURLResponse*)resp;
-        if((!tmp || err || (hr && hr.statusCode != 200)) && slot.fileUrl.length > 0){
+
+    [[ZENSecureSession() downloadTaskWithRequest:req completionHandler:^(NSURL *tmp, NSURLResponse *resp, NSError *err) {
+        NSHTTPURLResponse *hr = [resp isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse*)resp : nil;
+        if ((!tmp || err || (hr && hr.statusCode != 200)) && slot.fileUrl.length > 0) {
             NSString *fallbackUrl = slot.fileUrl;
             if ([fallbackUrl containsString:@"YOUR_SERVER_IP"]) {
                 fallbackUrl = [fallbackUrl stringByReplacingOccurrencesOfString:@"http://YOUR_SERVER_IP:YOUR_PORT" withString:kServerBase];
                 fallbackUrl = [fallbackUrl stringByReplacingOccurrencesOfString:@"http://YOUR_SERVER_IP:YOUR_PORT" withString:kServerBase];
                 fallbackUrl = [fallbackUrl stringByReplacingOccurrencesOfString:@"http://YOUR_SERVER_IP" withString:kServerBase];
             }
-            NSMutableURLRequest*req2=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:fallbackUrl]];
-            [req2 setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
-            req2.timeoutInterval = 20.0;
-            ZENSignRequest(req2, ZENGetHWID());
-            [[ZENSecureSession()downloadTaskWithRequest:req2 completionHandler:handleResult] resume];
-            return;
+            NSURL *fbURL = [NSURL URLWithString:fallbackUrl];
+            if (fbURL) {
+                NSMutableURLRequest *req2 = [NSMutableURLRequest requestWithURL:fbURL];
+                [req2 setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
+                req2.timeoutInterval = 20.0;
+                ZENSignRequest(req2, ZENGetHWID());
+                [[ZENSecureSession() downloadTaskWithRequest:req2 completionHandler:handleResult] resume];
+                return;
+            }
         }
         handleResult(tmp, resp, err);
-    }]resume];
+    }] resume];
 }
--(void)doInjectPhoto:(ZENSlot*)slot dir:(NSString*)dir optNum:(NSInteger)opt ip:(NSIndexPath*)ip{
-    ZENPhotoCell*cell=(ZENPhotoCell*)[_tv cellForRowAtIndexPath:ip];
-    [cell setStatus:@"Downloading..." color:[UIColor systemYellowColor]];
-    NSString*autoUrl=[self zenSlotDownloadURL:slot opt:opt];
-    NSMutableURLRequest*req=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:autoUrl]];
-    [req setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
-    req.timeoutInterval = 20.0;
-    ZENSignRequest(req, ZENGetHWID());
-    NSString*cDir=dir;NSIndexPath*cIP=ip;NSString*sName=slot.name;
-    __weak ZENMainVC*ws=self;
-    
-    void (^handleResult)(NSURL*, NSURLResponse*, NSError*) = ^(NSURL*tmp, NSURLResponse*resp, NSError*err){
-        NSHTTPURLResponse*hr=(NSHTTPURLResponse*)resp;
-        if(!tmp || err || hr.statusCode != 200){
-            dispatch_async(dispatch_get_main_queue(),^{
-                __strong ZENMainVC*sv=ws; if(!sv)return;
-                ZENPhotoCell*c2=(ZENPhotoCell*)[sv->_tv cellForRowAtIndexPath:cIP];
-                c2.sw.on=NO;
-                if(hr && hr.statusCode != 200){
-                    [c2 setStatus:[NSString stringWithFormat:@"Server %ld",(long)hr.statusCode] color:UIColor.systemRedColor];
-                } else {
-                    [c2 setStatus:@"Download failed" color:UIColor.systemRedColor];
+
+-(void)resolveTargetDirForSlot:(ZENSlot*)slot completion:(void(^)(NSString *dir, NSString *errMsg))completion {
+    NSString *relPath = @"";
+    BOOL isMax = [self.selectedGameMode isEqualToString:@"FFMAX"];
+    if (isMax) {
+        if (slot.ffmaxPath.length > 0) {
+            relPath = slot.ffmaxPath;
+        } else if (slot.ffthPath.length > 0) {
+            relPath = [slot.ffthPath stringByReplacingOccurrencesOfString:@"com.dts.freefireth" withString:@"com.dts.freefiremax"];
+        } else {
+            relPath = slot.subPath ?: @"";
+        }
+    } else {
+        if (slot.ffthPath.length > 0) {
+            relPath = slot.ffthPath;
+        } else if (slot.ffmaxPath.length > 0) {
+            relPath = [slot.ffmaxPath stringByReplacingOccurrencesOfString:@"com.dts.freefiremax" withString:@"com.dts.freefireth"];
+        } else {
+            relPath = slot.subPath ?: @"";
+        }
+    }
+    if (!relPath.length) {
+        if (completion) completion(nil, @"No target path for this function");
+        return;
+    }
+    NSString *mode = self.selectedGameMode;
+    if (!mode.length) {
+        if (completion) completion(nil, @"Select a game first");
+        return;
+    }
+    __weak ZENMainVC *ws = self;
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
+        __strong ZENMainVC *sv = ws;
+        NSString *td = nil;
+        if (sv) {
+            td = [sv targetPathForSubPath:relPath gameMode:mode];
+            if (!td.length && ZENScanInProgress) {
+                for (int i = 0; i < 20 && ZENScanInProgress; i++) {
+                    [NSThread sleepForTimeInterval:0.5];
+                    td = [sv targetPathForSubPath:relPath gameMode:mode];
+                    if (td.length > 0) break;
                 }
+            }
+        }
+        NSString *errMsg = nil;
+        if (!td.length) errMsg = (sv && sv.lastTargetError.length) ? sv.lastTargetError : @"Target grant failed";
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(td, errMsg);
+        });
+    });
+}
+
+-(void)performLegacyCppCleanup:(ZENSlot*)slot opt:(NSInteger)opt key:(NSString*)key mode:(NSString*)mode {
+    __weak ZENMainVC *ws = self;
+    NSString *modeC = mode ?: @"FFTH";
+    dispatch_async(ZENFileOpQueue(), ^{
+        __strong ZENMainVC *sv = ws; if (!sv) return;
+        NSFileManager *fm = NSFileManager.defaultManager;
+        NSArray<NSArray<NSString*>*> *targets = @[
+            @[@"com.dts.freefireth/Documents", @"FFTH"],
+            @[@"com.dts.freefiremax/Documents", @"FFMAX"]
+        ];
+        NSArray<NSString*> *targetFiles = @[@"Assembly-CSharp-patch.bytes", @"localConfig.json"];
+        NSInteger cleaned = 0;
+        NSInteger failed = 0;
+        for (NSArray<NSString*> *t in targets) {
+            NSString *folder = [sv targetPathForSubPath:t[0] gameMode:t[1]];
+            if (!folder.length) continue;
+            for (NSString *fName in targetFiles) {
+                NSString *filePath = [folder stringByAppendingPathComponent:fName];
+                if (![fm fileExistsAtPath:filePath]) continue;
+                // Back the original up so OFF (or the next launch) restores it.
+                ZENBackupOriginalFileIfNeeded(filePath, modeC, opt, slot.slotId);
+                BOOL removed = NO;
+                if (FFWorseQuerySupported()) removed = wq_delete(filePath, nil);
+                if (!removed) removed = [fm removeItemAtPath:filePath error:nil];
+                if (removed || ![fm fileExistsAtPath:filePath]) cleaned++;
+                else failed++;
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong ZENMainVC *sv2 = ws; if (!sv2) return;
+            [sv2 finishToggleBusy];
+            if (failed > 0) {
+                [sv2 reloadFunctionRows];
+                [sv2 showZenHUD:@"CLEANUP FAILED"];
+                return;
+            }
+            [sv2 setSlotActive:slot opt:opt active:YES];
+            [sv2 reloadFunctionRows];
+            [sv2 showPopup:(cleaned > 0 ? @"C++ REMOVED" : @"NO C++ FILES FOUND")];
+        });
+    });
+}
+
+-(void)performLegacyDnsInstall:(ZENSlot*)slot opt:(NSInteger)opt key:(NSString*)key {
+    NSString *dnsStr = slot.fileUrl.length > 0 ? slot.fileUrl : [NSString stringWithFormat:@"%@/slot-file/%ld/%ld", kServerBase, (long)opt, (long)slot.slotId];
+    NSURL *dnsURL = [NSURL URLWithString:dnsStr];
+    if (!dnsURL) {
+        [self finishToggleBusy];
+        [self reloadFunctionRows];
+        [self showZenHUD:@"NO DNS LINK"];
+        return;
+    }
+    __weak ZENMainVC *ws = self;
+    [[UIApplication sharedApplication] openURL:dnsURL options:@{} completionHandler:^(BOOL success) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong ZENMainVC *sv = ws; if (!sv) return;
+            [sv finishToggleBusy];
+            if (!success) {
+                [sv reloadFunctionRows];
+                [sv showZenHUD:@"COULD NOT OPEN DNS LINK"];
+                return;
+            }
+            [sv setSlotActive:slot opt:opt active:YES];
+            [sv reloadFunctionRows];
+            [sv showPopup:@"DNS PROFILE OPENED"];
+        });
+    }];
+}
+
+-(void)performRestoreForKey:(NSString*)key slot:(ZENSlot*)slot opt:(NSInteger)opt mode:(NSString*)mode {
+    NSInteger slotId = slot.slotId;
+    NSString *modeC = mode ?: @"FFTH";
+    __weak ZENMainVC *ws = self;
+    dispatch_async(ZENFileOpQueue(), ^{
+        NSInteger cnt = 0;
+        ZENRestoreResult res = ZENRestoreOriginalFilesForSlot(modeC, opt, slotId, &cnt);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong ZENMainVC *sv = ws; if (!sv) return;
+            [sv finishToggleBusy];
+            BOOL isLegacySynthetic = NO;
+            if (!slot.v2Id.length) {
+                NSString *up = slot.name.uppercaseString;
+                isLegacySynthetic = ([up containsString:@"DNS"] || [up containsString:@"C++"] || [up containsString:@"REMOVE"] || [up containsString:@"DISABLE"]);
+            }
+            if (res == ZENRestoreResultFailed) {
+                // Restore failed: keep the function ON so the UI matches the files on disk.
+                [sv reloadFunctionRows];
+                [sv showZenHUD:@"RESTORE FAILED - RETRY"];
+                return;
+            }
+            if (res == ZENRestoreResultNothing && !isLegacySynthetic) {
+                // Active function without a usable backup: never pretend the original
+                // was restored. Keep it ON so the user can retry instead of showing OFF.
+                [sv reloadFunctionRows];
+                [sv showZenHUD:@"RESTORE FAILED - BACKUP MISSING"];
+                return;
+            }
+            [sv setSlotActive:slot opt:opt active:NO];
+            [sv reloadFunctionRows];
+            if (res == ZENRestoreResultRestored) {
+                ZENPlay(@"remove");
+                [sv showPopup:@"ORIGINAL RESTORED"];
+            } else if (isLegacySynthetic && [slot.name.uppercaseString containsString:@"DNS"]) {
+                ZENPlay(@"remove");
+                [sv showZenHUD:@"REMOVE DNS PROFILE IN SETTINGS"];
+            } else {
+                ZENPlay(@"remove");
+                [sv showZenHUD:@"OFF"];
+            }
+        });
+    });
+}
+
+-(void)resolveAndApply:(ZENSlot*)slot opt:(NSInteger)opt key:(NSString*)key ip:(NSIndexPath*)ip mode:(NSString*)mode {
+    NSString *sUpper = slot.name.uppercaseString;
+    // Legacy-only synthetic actions (never present in dashboard v2 functions).
+    if (!slot.v2Id.length && ([sUpper containsString:@"C++"] || [sUpper containsString:@"REMOVE C++"] || [sUpper containsString:@"DISABLE C++"])) {
+        [self performLegacyCppCleanup:slot opt:opt key:key mode:mode];
+        return;
+    }
+    if (!slot.v2Id.length && ([sUpper containsString:@"DNS"] || [sUpper containsString:@"INSTALL DNS"])) {
+        [self performLegacyDnsInstall:slot opt:opt key:key];
+        return;
+    }
+    __weak ZENMainVC *ws = self;
+    [self resolveTargetDirForSlot:slot completion:^(NSString *dir, NSString *errMsg) {
+        __strong ZENMainVC *sv = ws; if (!sv) return;
+        if (!dir.length) {
+            [sv finishToggleBusy];
+            [sv reloadFunctionRows];
+            NSString *failMsg = errMsg.length ? errMsg : @"Target grant failed";
+            [sv showZenHUD:failMsg];
+            if (!ZENShowDiagnosticIfNeeded(sv, failMsg)) ZENMaybePromptCarrierPicker(sv, failMsg);
+            return;
+        }
+        if (![[NSFileManager defaultManager] fileExistsAtPath:dir]) {
+            [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+            if (!slot.v2Id.length) wq_create_dir(dir, nil);
+        }
+        [sv applySlot:slot opt:opt dir:dir ip:ip completion:^(BOOL ok, NSString *diag, NSString *applyErr) {
+            __strong ZENMainVC *sv2 = ws; if (!sv2) return;
+            [sv2 finishToggleBusy];
+            if (!ok) {
+                [sv2 reloadFunctionRows];
+                [sv2 showZenHUD:(applyErr.length ? applyErr : @"APPLY FAILED")];
+                return;
+            }
+            [sv2 setSlotActive:slot opt:opt active:YES];
+            [sv2 reloadFunctionRows];
+            BOOL isBypass = [slot.name.uppercaseString containsString:@"BYPASS"] || [slot.name.uppercaseString containsString:@"REMOVE"];
+            ZENPlaySlotSound(slot.soundUrl, opt, slot.slotId, isBypass);
+            [sv2 showPopup:slot.name];
+        }];
+    }];
+}
+
+-(void)performApplyOn:(ZENSlot*)slot opt:(NSInteger)opt key:(NSString*)key ip:(NSIndexPath*)ip mode:(NSString*)mode {
+    __weak ZENMainVC *ws = self;
+    NSString *modeC = mode ?: @"FFTH";
+    // Single-active invariant: restore whichever function is currently ON before
+    // applying the new one. If that restore fails, abort and leave the old one ON.
+    NSString *prevKey = [self activeSlotKey];
+    if (prevKey.length && ![prevKey isEqualToString:key]) {
+        NSArray<NSString*> *pp = [prevKey componentsSeparatedByString:@":"];
+        NSString *prevMode = (pp.count == 3 && pp[0].length) ? pp[0] : modeC;
+        NSInteger prevOpt = (pp.count == 3) ? pp[1].integerValue : 0;
+        NSInteger prevSlot = (pp.count == 3) ? pp[2].integerValue : 0;
+        if (prevOpt > 0 && prevSlot > 0) {
+            dispatch_async(ZENFileOpQueue(), ^{
+                NSInteger cnt = 0;
+                // Restore the previous function in the game mode it was applied to.
+                ZENRestoreResult pres = ZENRestoreOriginalFilesForSlot(prevMode, prevOpt, prevSlot, &cnt);
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    __strong ZENMainVC *sv = ws; if (!sv) return;
+                    if (pres != ZENRestoreResultRestored) {
+                        // Could not verify the previous patch was removed: abort and
+                        // keep the old function ON so the UI matches disk state.
+                        [sv finishToggleBusy];
+                        [sv reloadFunctionRows];
+                        [sv showZenHUD:@"TURN OFF CURRENT FIRST"];
+                        return;
+                    }
+                    // Previous function is now OFF; reflect it and continue with B.
+                    [[sv activeSlotKeys] removeAllObjects];
+                    [sv reloadFunctionRows];
+                    [sv resolveAndApply:slot opt:opt key:key ip:ip mode:modeC];
+                });
             });
             return;
         }
-        
-        NSString*fn=hr.allHeaderFields[@"X-File-Name"]?:hr.allHeaderFields[@"x-file-name"]?:slot.fileName?:@"file";
-        NSFileManager*fm=NSFileManager.defaultManager;
-        ZENEnsureDirGranted(cDir);
-        NSString*dest=[cDir stringByAppendingPathComponent:fn];
-        
-        BOOL isZip = [fn.lowercaseString hasSuffix:@".zip"] || [slot.fileName.lowercaseString hasSuffix:@".zip"];
-        NSData*data=ZENDecryptPayload([NSData dataWithContentsOfURL:tmp], hr);
-        NSString*writeErrMsg=nil;
-        NSString*writeDiag=nil;
-        NSError*writeErr=nil;
-        BOOL ok=NO;
-        
-        if (isZip && data && data.length > 22) {
-            NSString *tmpZipPath = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"temp_inject_photo_%ld.zip", (long)slot.slotId]];
-            [data writeToFile:tmpZipPath atomically:YES];
-            ok = ZENExtractZipFileWithBackup(tmpZipPath, cDir, ws.selectedGameMode, opt, slot.slotId);
-            if (ok) writeDiag = [NSString stringWithFormat:@"zip %@", ZENContainerTagForPath(cDir)];
-            [fm removeItemAtPath:tmpZipPath error:nil];
-        } else {
-            ZENBackupOriginalFileIfNeeded(dest, ws.selectedGameMode, opt, slot.slotId);
-            if(data && data.length > 0){
-                ok = ZENWriteDataToTarget(dest, data, &writeDiag, &writeErrMsg);
-            } else if (FFWorseQuerySupported() && tmp.path.length > 0) {
-                ok = wq_write_from_file(dest, tmp.path, &writeErrMsg) || wq_create_file_from(dest, tmp.path, &writeErrMsg);
-                if (ok) writeDiag = [NSString stringWithFormat:@"file %@", ZENContainerTagForPath(dest)];
-            } else {
-                if([fm fileExistsAtPath:dest])[fm removeItemAtPath:dest error:nil];
-                ok=[fm moveItemAtURL:tmp toURL:[NSURL fileURLWithPath:dest] error:&writeErr];
-                if (!ok) writeErrMsg = writeErr.localizedDescription;
-            }
-        }
-        
-        dispatch_async(dispatch_get_main_queue(),^{
-            __strong ZENMainVC*sv=ws; if(!sv)return;
-            ZENPhotoCell*c2=nil;
-            if(cIP.row < [sv.currentSlots count]) {
-                UITableViewCell *rawCell = [sv->_tv cellForRowAtIndexPath:cIP];
-                if([rawCell isKindOfClass:[ZENPhotoCell class]]) c2 = (ZENPhotoCell*)rawCell;
-            }
-            if(ok){
-                BOOL isBypassSlot = [sName.uppercaseString containsString:@"BYPASS"] || [sName.uppercaseString containsString:@"REMOVE"];
-                BOOL wasNew = (writeDiag && [writeDiag containsString:@"ex=0"]);
-                if(c2)[c2 setStatus:(wasNew ? @"● INJECTED (NEW)" : @"● INJECTED") color:ZENGreen]; ZENPlaySlotSound(slot.soundUrl, opt, slot.slotId, isBypassSlot);
-                [sv showPopup:sName];
-            } else {
-                if(c2){
-                    c2.sw.on=NO;
-                    [c2 setStatus:[NSString stringWithFormat:@"Write failed: %@", writeErrMsg ?: writeErr.localizedDescription ?: @"Error"] color:UIColor.systemRedColor];
-                }
-            }
-        });
-    };
-    
-    [[ZENSecureSession()downloadTaskWithRequest:req completionHandler:^(NSURL*tmp,NSURLResponse*resp,NSError*err){
-        NSHTTPURLResponse*hr=(NSHTTPURLResponse*)resp;
-        if((!tmp || err || (hr && hr.statusCode != 200)) && slot.fileUrl.length > 0){
-            NSString *fallbackUrl = slot.fileUrl;
-            if ([fallbackUrl containsString:@"YOUR_SERVER_IP"]) {
-                fallbackUrl = [fallbackUrl stringByReplacingOccurrencesOfString:@"http://YOUR_SERVER_IP:YOUR_PORT" withString:kServerBase];
-                fallbackUrl = [fallbackUrl stringByReplacingOccurrencesOfString:@"http://YOUR_SERVER_IP:YOUR_PORT" withString:kServerBase];
-                fallbackUrl = [fallbackUrl stringByReplacingOccurrencesOfString:@"http://YOUR_SERVER_IP" withString:kServerBase];
-            }
-            NSMutableURLRequest*req2=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:fallbackUrl]];
-            [req2 setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
-            req2.timeoutInterval = 20.0;
-            ZENSignRequest(req2, ZENGetHWID());
-            [[ZENSecureSession()downloadTaskWithRequest:req2 completionHandler:handleResult] resume];
-            return;
-        }
-        handleResult(tmp, resp, err);
-    }]resume];
+        // Malformed active key: never silently drop an unverified patch.
+        [self finishToggleBusy];
+        [self reloadFunctionRows];
+        [self showZenHUD:@"TURN OFF CURRENT FIRST"];
+        return;
+    }
+    [self resolveAndApply:slot opt:opt key:key ip:ip mode:mode];
 }
+
+-(void)handleToggleRequest:(BOOL)wantOn slot:(ZENSlot*)slot opt:(NSInteger)opt ip:(NSIndexPath*)ip {
+    if (!slot) return;
+    if (_toggleBusy) {
+        [self reloadFunctionRows];
+        [self showZenHUD:@"PLEASE WAIT"];
+        return;
+    }
+    BOOL active = [self isSlotActive:slot opt:opt];
+    if (wantOn == active) {
+        [self reloadFunctionRows];
+        return;
+    }
+    if (slot.locked) {
+        [self reloadFunctionRows];
+        [self showZenHUD:@"LOCKED"];
+        return;
+    }
+    NSString *key = [self slotStateKey:slot opt:opt];
+    NSString *mode = self.selectedGameMode ?: @"FFTH";
+
+    _toggleBusy = YES;
+    _busyKey = key;
+    _busyRequestedOn = wantOn;
+    [self reloadFunctionRows];
+
+    if (!wantOn) {
+        ZENPlay(@"remove");
+        [self performRestoreForKey:key slot:slot opt:opt mode:mode];
+        return;
+    }
+    [self performApplyOn:slot opt:opt key:key ip:ip mode:mode];
+}
+
 -(void)showPopup:(NSString*)name{
     UIWindow*win=[UIApplication sharedApplication].keyWindow;
     if(!win) win=[UIApplication sharedApplication].windows.firstObject;
@@ -4401,239 +4951,50 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 // ── TableView ─────────────────────────────────────────────────────
 -(NSInteger)tableView:(UITableView*)tv numberOfRowsInSection:(NSInteger)s{return(NSInteger)self.currentSlots.count;}
 -(UITableViewCell*)tableView:(UITableView*)tv cellForRowAtIndexPath:(NSIndexPath*)ip{
-    ZENSlot*slot=self.currentSlots[ip.row];
-    if(_tab==2){
-        ZENPhotoCell*cell=[tv dequeueReusableCellWithIdentifier:@"ZPC"];
-        if(!cell)cell=[[ZENPhotoCell alloc]initWithStyle:0 reuseIdentifier:@"ZPC"];
-        [cell configure:slot idx:ip.row];
-        __weak ZENMainVC*ws=self;ZENSlot*s2=slot;NSIndexPath*cIP=ip;
-        NSInteger photoOpt = (self->_tab == 0) ? 1 : (self->_tab == 1 ? 4 : (self->_tab == 2 ? 3 : 5));
-        cell.sw.on = [self isSlotActive:slot opt:photoOpt];
-        cell.onToggle=^(BOOL on){
-            __strong ZENMainVC*svc=ws;if(!svc)return;
-            if(!on){
-                ZENPlay(@"remove");
-                ZENPhotoCell*c2=(ZENPhotoCell*)[svc->_tv cellForRowAtIndexPath:cIP];
-                if(c2)[c2 setStatus:@"Restoring original..." color:UIColor.systemYellowColor];
-                NSString *mode = svc.selectedGameMode;
-                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
-                    NSInteger cnt = 0;
-                    BOOL restored = ZENRestoreOriginalFilesForSlot(mode, 3, s2.slotId, &cnt);
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        ZENPhotoCell*c3=(ZENPhotoCell*)[svc->_tv cellForRowAtIndexPath:cIP];
-                        if(c3)[c3 setStatus:restored ? @"Original Restored" : @"Deactivated" color:restored ? ZENGreen : ZENGray];
-                        if(restored)[svc showPopup:@"ORIGINAL RESTORED"];
-                    });
-                });
-                return;
-            }
+    if (ip.row >= (NSInteger)self.currentSlots.count) return [UITableViewCell new];
+    ZENSlot *slot = self.currentSlots[ip.row];
+    NSInteger opt = [self optForCurrentTab];
+    NSString *key = [self slotStateKey:slot opt:opt];
+    BOOL active = [self isSlotActive:slot opt:opt];
+    BOOL busyHere = _toggleBusy && [_busyKey isEqualToString:key];
+    BOOL busyOther = _toggleBusy && !busyHere;
+    BOOL shownOn = busyHere ? _busyRequestedOn : active;
+    __weak ZENMainVC *ws = self;
+    NSIndexPath *cIP = ip;
 
-            NSString*base=[svc mcmBase];NSInteger opt=3;
-            void(^inject)(NSString*)=^(NSString*p){
-                [[NSFileManager defaultManager]createDirectoryAtPath:p withIntermediateDirectories:YES attributes:nil error:nil];
-                [svc doInjectPhoto:s2 dir:p optNum:opt ip:cIP];
-            };
-            NSString *relPath = @"";
-            if ([svc.selectedGameMode isEqualToString:@"FFMAX"]) {
-                if (s2.ffmaxPath.length > 0) {
-                    relPath = s2.ffmaxPath;
-                } else if (s2.ffthPath.length > 0) {
-                    relPath = [s2.ffthPath stringByReplacingOccurrencesOfString:@"com.dts.freefireth" withString:@"com.dts.freefiremax"];
-                } else {
-                    relPath = s2.subPath;
-                }
-            } else {
-                if (s2.ffthPath.length > 0) {
-                    relPath = s2.ffthPath;
-                } else if (s2.ffmaxPath.length > 0) {
-                    relPath = [s2.ffmaxPath stringByReplacingOccurrencesOfString:@"com.dts.freefiremax" withString:@"com.dts.freefireth"];
-                } else {
-                    relPath = s2.subPath;
-                }
-            }
-            if (relPath.length > 0) {
-                NSString *targetDir = [svc targetPathForSubPath:relPath gameMode:svc.selectedGameMode];
-                if (targetDir.length > 0) {
-                    inject(targetDir);
-                } else if (ZENScanInProgress) {
-                    ZENPhotoCell*c2=(ZENPhotoCell*)[svc->_tv cellForRowAtIndexPath:cIP];
-                    [c2 setStatus:@"Scanning game..." color:UIColor.systemYellowColor];
-                    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-                        for (int i = 0; i < 20 && ZENScanInProgress; i++) {
-                            [NSThread sleepForTimeInterval:0.5];
-                            if ([svc targetPathForSubPath:relPath gameMode:svc.selectedGameMode].length > 0) break;
-                        }
-                        NSString *td = [svc targetPathForSubPath:relPath gameMode:svc.selectedGameMode];
-                        dispatch_async(dispatch_get_main_queue(), ^{
-                            if (td.length > 0) {
-                                inject(td);
-                            } else {
-                                ZENPhotoCell*c3=(ZENPhotoCell*)[svc->_tv cellForRowAtIndexPath:cIP];c3.sw.on=NO;
-                                NSString *errMsg = svc.lastTargetError.length ? svc.lastTargetError : @"Target grant failed";
-                                [c3 setStatus:errMsg color:UIColor.systemRedColor];
-                                if (!ZENShowDiagnosticIfNeeded(svc, errMsg)) ZENMaybePromptCarrierPicker(svc, errMsg);
-                            }
-                        });
-                    });
-                } else {
-                    ZENPhotoCell*c2=(ZENPhotoCell*)[svc->_tv cellForRowAtIndexPath:cIP];c2.sw.on=NO;
-                    NSString *errMsg = svc.lastTargetError.length ? svc.lastTargetError : @"Target grant failed";
-                    [c2 setStatus:errMsg color:UIColor.systemRedColor];
-                    if (!ZENShowDiagnosticIfNeeded(svc, errMsg)) ZENMaybePromptCarrierPicker(svc, errMsg);
-                }
-            } else {
-                ZENPhotoCell*c2=(ZENPhotoCell*)[svc->_tv cellForRowAtIndexPath:cIP];c2.sw.on=NO;
-                [c2 setStatus:@"Set FFTH/FFMAX path in bot" color:UIColor.systemOrangeColor];
-            }
+    if (_tab == 2) {
+        ZENPhotoCell *cell = [tv dequeueReusableCellWithIdentifier:@"ZPC"];
+        if (!cell) cell = [[ZENPhotoCell alloc] initWithStyle:0 reuseIdentifier:@"ZPC"];
+        [cell configure:slot idx:ip.row];
+        [cell setToggleOn:shownOn];
+        if (busyHere) {
+            [cell setStatus:(_busyRequestedOn ? @"Applying patch..." : @"Restoring original...") color:[UIColor systemYellowColor]];
+            [cell setBusy:YES];
+        } else {
+            [cell setStatus:(active ? @"ON - ACTIVE" : (slot.locked ? @"Locked" : @"OFF - READY")) color:(active ? ZENGreen : (slot.locked ? [ZENTheme danger] : [ZENTheme silverMid]))];
+            [cell setBusy:busyOther];
+        }
+        cell.onToggle = ^(BOOL on) {
+            __strong ZENMainVC *svc = ws; if (!svc) return;
+            [svc handleToggleRequest:on slot:slot opt:opt ip:cIP];
         };
         return cell;
     }
-    ZENSlotCell*cell=[tv dequeueReusableCellWithIdentifier:@"ZC"];
-    if(!cell)cell=[[ZENSlotCell alloc]initWithStyle:0 reuseIdentifier:@"ZC"];
+
+    ZENSlotCell *cell = [tv dequeueReusableCellWithIdentifier:@"ZC"];
+    if (!cell) cell = [[ZENSlotCell alloc] initWithStyle:0 reuseIdentifier:@"ZC"];
     [cell configure:slot idx:ip.row];
-    __weak ZENMainVC*ws=self;ZENSlot*s2=slot;NSIndexPath*cIP=ip;
-    NSInteger cellOpt = (self->_tab == 0) ? 1 : (self->_tab == 1 ? 4 : (self->_tab == 2 ? 3 : 5));
-    cell.sw.on = [self isSlotActive:slot opt:cellOpt];
-    cell.onToggle=^(BOOL on){
-        __strong ZENMainVC*svc=ws;if(!svc)return;
-        NSInteger opt = (svc->_tab == 0) ? 1 : (svc->_tab == 1 ? 4 : (svc->_tab == 2 ? 3 : 5));
-        if(!on){
-            ZENPlay(@"remove");
-            [svc setSlotActive:s2 opt:opt active:NO];
-            ZENSlotCell*c2=(ZENSlotCell*)[svc->_tv cellForRowAtIndexPath:cIP];
-            if(c2)[c2 setStatus:@"Restoring original..." color:UIColor.systemYellowColor];
-            NSString *mode = svc.selectedGameMode;
-            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
-                NSInteger cnt = 0;
-                BOOL restored = ZENRestoreOriginalFilesForSlot(mode, opt, s2.slotId, &cnt);
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    ZENSlotCell*c3=(ZENSlotCell*)[svc->_tv cellForRowAtIndexPath:cIP];
-                    if(c3)[c3 setStatus:restored ? @"Original Restored" : @"Deactivated" color:restored ? ZENGreen : ZENGray];
-                    if(restored)[svc showPopup:@"ORIGINAL RESTORED"];
-                });
-            });
-            return;
-        }
-        NSString *sUpper = s2.name.uppercaseString;
-        
-        // Special Action 1: C++ Clear / Move files action
-        if ([sUpper containsString:@"C++"] || [sUpper containsString:@"REMOVE C++"] || [sUpper containsString:@"DISABLE C++"]) {
-            ZENPlay(@"remove");
-            NSString *base = [svc mcmBase];
-            NSFileManager *fm = [NSFileManager defaultManager];
-            
-            NSArray *targets = @[@"com.dts.freefireth/Documents", @"com.dts.freefiremax/Documents"];
-            NSArray *targetFiles = @[@"Assembly-CSharp-patch.bytes", @"localConfig.json"];
-            
-            NSString *backupDir = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject stringByAppendingPathComponent:@"ZEN_BACKUP_CPP"];
-            [fm createDirectoryAtPath:backupDir withIntermediateDirectories:YES attributes:nil error:nil];
-            
-            NSInteger movedCount = 0;
-            for (NSString *tRel in targets) {
-                NSString *targetMode = [tRel containsString:@"max"] ? @"FFMAX" : @"FFTH";
-                NSString *folderPath = [svc targetPathForSubPath:tRel gameMode:targetMode];
-                for (NSString *fName in targetFiles) {
-                    NSString *filePath = [folderPath stringByAppendingPathComponent:fName];
-                    if ([fm fileExistsAtPath:filePath]) {
-                        NSString *destPath = [backupDir stringByAppendingPathComponent:[NSString stringWithFormat:@"%@_%@", ([tRel containsString:@"max"]?@"MAX":@"TH"), fName]];
-                        if ([fm fileExistsAtPath:destPath]) [fm removeItemAtPath:destPath error:nil];
-                        NSError *mErr = nil;
-                        BOOL ok = [fm moveItemAtPath:filePath toPath:destPath error:&mErr];
-                        if (!ok) {
-                            [fm removeItemAtPath:filePath error:nil];
-                        }
-                        movedCount++;
-                    }
-                }
-            }
-            ZENSlotCell*c2=(ZENSlotCell*)[svc->_tv cellForRowAtIndexPath:cIP];
-            if (c2) [c2 setStatus:[NSString stringWithFormat:@"Cleaned %ld files", (long)movedCount] color:ZENGreen];
-            [svc showPopup:@"C++ REMOVED"];
-            return;
-        }
-
-        // Special Action 2: Install DNS MobileConfig Profile
-        if ([sUpper containsString:@"DNS"] || [sUpper containsString:@"INSTALL DNS"]) {
-
-            ZENSlotCell*c2=(ZENSlotCell*)[svc->_tv cellForRowAtIndexPath:cIP];
-            if (c2) [c2 setStatus:@"Installing DNS..." color:UIColor.systemYellowColor];
-            
-            NSString *dnsStr = s2.fileUrl.length > 0 ? s2.fileUrl : [NSString stringWithFormat:@"%@/slot-file/%ld/%ld", kServerBase, (long)(svc->_tab+1), (long)s2.slotId];
-            NSURL *dnsURL = [NSURL URLWithString:dnsStr];
-            if (dnsURL && [[UIApplication sharedApplication] canOpenURL:dnsURL]) {
-                [[UIApplication sharedApplication] openURL:dnsURL options:@{} completionHandler:^(BOOL success) {
-                    if (c2) [c2 setStatus:success?@"DNS Opened":@"Open Failed" color:success?ZENGreen:UIColor.systemRedColor];
-                }];
-            } else if (dnsURL) {
-                [[UIApplication sharedApplication] openURL:dnsURL options:@{} completionHandler:nil];
-                if (c2) [c2 setStatus:@"Opening Safari..." color:ZENGreen];
-            } else {
-                if (c2) [c2 setStatus:@"Set DNS file in bot" color:UIColor.systemOrangeColor];
-            }
-            return;
-        }
-
-        // Sound plays once upon successful injection via ZENPlaySlotSound
-        NSString*base=[svc mcmBase];
-        void(^inject)(NSString*)=^(NSString*p){
-            if (![[NSFileManager defaultManager] fileExistsAtPath:p]) {
-                [[NSFileManager defaultManager]createDirectoryAtPath:p withIntermediateDirectories:YES attributes:nil error:nil];
-                wq_create_dir(p, nil);
-            }
-            [svc doInject:s2 dir:p optNum:opt ip:cIP];
-        };
-        NSString *relPath = @"";
-        if ([svc.selectedGameMode isEqualToString:@"FFMAX"]) {
-            if (s2.ffmaxPath.length > 0) {
-                relPath = s2.ffmaxPath;
-            } else if (s2.ffthPath.length > 0) {
-                relPath = [s2.ffthPath stringByReplacingOccurrencesOfString:@"com.dts.freefireth" withString:@"com.dts.freefiremax"];
-            } else {
-                relPath = s2.subPath;
-            }
-        } else {
-            if (s2.ffthPath.length > 0) {
-                relPath = s2.ffthPath;
-            } else if (s2.ffmaxPath.length > 0) {
-                relPath = [s2.ffmaxPath stringByReplacingOccurrencesOfString:@"com.dts.freefiremax" withString:@"com.dts.freefireth"];
-            } else {
-                relPath = s2.subPath;
-            }
-        }
-        if (relPath.length > 0) {
-            NSString *gIdCheck = [svc.selectedGameMode isEqualToString:@"FFMAX"] ? @"com.dts.freefiremax" : @"com.dts.freefireth";
-            NSString *fastCached = nil;
-            @synchronized (ZENFoundContainers) { fastCached = ZENFoundContainers[gIdCheck]; }
-            if (fastCached.length > 0) {
-                NSString *targetDir = [svc targetPathForSubPath:relPath gameMode:svc.selectedGameMode];
-                if (targetDir.length > 0) { inject(targetDir); return; }
-            }
-            ZENSlotCell*c2=(ZENSlotCell*)[svc->_tv cellForRowAtIndexPath:cIP];
-            [c2 setStatus:@"Scanning game..." color:UIColor.systemYellowColor];
-            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
-                NSString *td = [svc targetPathForSubPath:relPath gameMode:svc.selectedGameMode];
-                if (!td.length && ZENScanInProgress) {
-                    for (int i = 0; i < 20 && ZENScanInProgress; i++) {
-                        [NSThread sleepForTimeInterval:0.5];
-                        td = [svc targetPathForSubPath:relPath gameMode:svc.selectedGameMode];
-                        if (td.length > 0) break;
-                    }
-                }
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    if (td.length > 0) {
-                        inject(td);
-                    } else {
-                        ZENSlotCell*c3=(ZENSlotCell*)[svc->_tv cellForRowAtIndexPath:cIP];c3.sw.on=NO;
-                        NSString *errMsg = svc.lastTargetError.length ? svc.lastTargetError : @"Target grant failed";
-                        [c3 setStatus:errMsg color:UIColor.systemRedColor];
-                        if (!ZENShowDiagnosticIfNeeded(svc, errMsg)) ZENMaybePromptCarrierPicker(svc, errMsg);
-                    }
-                });
-            });
-        } else {
-            ZENSlotCell*c2=(ZENSlotCell*)[svc->_tv cellForRowAtIndexPath:cIP];c2.sw.on=NO;
-            [c2 setStatus:@"Set FFTH or FFMAX path in bot" color:UIColor.systemOrangeColor];
-        }
+    [cell setToggleOn:shownOn];
+    if (busyHere) {
+        [cell setStatus:(_busyRequestedOn ? @"Applying patch..." : @"Restoring original...") color:[UIColor systemYellowColor]];
+        [cell setBusy:YES];
+    } else {
+        [cell setStatus:(active ? @"ON - ACTIVE" : (slot.locked ? @"RESTRICTED" : @"OFF - READY")) color:(active ? ZENGreen : (slot.locked ? [ZENTheme danger] : [ZENTheme silverMid]))];
+        [cell setBusy:busyOther];
+    }
+    cell.onToggle = ^(BOOL on) {
+        __strong ZENMainVC *svc = ws; if (!svc) return;
+        [svc handleToggleRequest:on slot:slot opt:opt ip:cIP];
     };
     return cell;
 }
@@ -4833,7 +5194,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 }
 -(void)openMethodModal {
     NSString *title = @"AIMs — APPLY METHOD";
-    NSString *body = _cfg.opt1Note.length ? _cfg.opt1Note : @"1. Turn ON desired Aimbot slot.\n2. Wait for INJECTED confirmation.\n3. Launch Free Fire and test in Training.\n4. Turn OFF slot anytime to restore original file.";
+    NSString *body = _cfg.opt1Note.length ? _cfg.opt1Note : @"1. Turn ON the desired function.\n2. Wait for the ON confirmation.\n3. Launch Free Fire and test in Training.\n4. Turn the switch OFF anytime to restore the original file.";
 
     UIView *bg = [[UIView alloc] initWithFrame:self.view.bounds];
     bg.backgroundColor = [UIColor colorWithWhite:0 alpha:0.75];
@@ -5265,13 +5626,15 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     NSURL *u = [NSURL URLWithString:urlStr];
     if (!u) return;
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:u];
-    [req setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
+    [req setCachePolicy:NSURLRequestReloadIgnoringLocalAndRemoteCacheData];
+    [req setValue:@"no-cache, no-store, must-revalidate" forHTTPHeaderField:@"Cache-Control"];
     req.timeoutInterval = 20.0;
     ZENSignRequest(req, ZENGetHWID());
     __weak ZENMainVC *ws = self;
     [[ZENSecureSession() dataTaskWithRequest:req completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+        NSHTTPURLResponse *hr = [r isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse*)r : nil;
         NSArray *games = nil;
-        if (d && !e) {
+        if (d && !e && (!hr || (hr.statusCode >= 200 && hr.statusCode < 300))) {
             id j = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
             if ([j isKindOfClass:NSDictionary.class] && [((NSDictionary *)j)[@"games"] isKindOfClass:NSArray.class]) {
                 games = ((NSDictionary *)j)[@"games"];
@@ -5285,14 +5648,20 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 }
 
 -(void)applyGames:(NSArray*)games {
+    if (!games) {
+        // Network / API error: never wipe the list that is already on screen.
+        if (_v2Games.count > 0) return;
+        // First load offline: keep the two supported clients reachable so the app
+        // never dead-ends on the Home screen.
+        _v2Games = @[
+            @{@"slug":@"free-fire", @"name":@"Free Fire", @"description":@"Garena Free Fire", @"icon":@""},
+            @{@"slug":@"free-fire-max", @"name":@"Free Fire MAX", @"description":@"Garena Free Fire MAX", @"icon":@""}
+        ];
+        [self reloadGamesList];
+        return;
+    }
     NSMutableArray<NSDictionary*> *arr = [NSMutableArray array];
     for (id g in games) { if ([g isKindOfClass:NSDictionary.class]) [arr addObject:g]; }
-    if (arr.count == 0) {
-        // Offline / API unreachable: keep the two supported clients reachable so
-        // the app never dead-ends on the Home screen.
-        [arr addObject:@{@"slug":@"free-fire", @"name":@"Free Fire", @"description":@"Garena Free Fire", @"icon":@""}];
-        [arr addObject:@{@"slug":@"free-fire-max", @"name":@"Free Fire MAX", @"description":@"Garena Free Fire MAX", @"icon":@""}];
-    }
     _v2Games = arr;
     [self reloadGamesList];
 }
@@ -5328,12 +5697,12 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [card addTarget:self action:@selector(gameCardTap:) forControlEvents:UIControlEventTouchUpInside];
 
     UIImageView *icon = [UIImageView new]; icon.translatesAutoresizingMaskIntoConstraints = NO;
-    icon.image = [UIImage systemImageNamed:@"gamecontroller.fill"];
-    icon.tintColor = [ZENTheme silver];
     icon.contentMode = UIViewContentModeScaleAspectFit;
     icon.backgroundColor = [ZENTheme glassFillHi];
     icon.layer.cornerRadius = 14; icon.layer.masksToBounds = YES;
     icon.layer.borderWidth = 1.0; icon.layer.borderColor = [ZENTheme hairline].CGColor;
+    NSString *gameIconURL = [g[@"icon"] isKindOfClass:NSString.class] ? g[@"icon"] : @"";
+    ZENLoadIconIntoImageView(icon, gameIconURL, [UIImage systemImageNamed:@"gamecontroller.fill"], [ZENTheme silver]);
     [card addSubview:icon];
 
     NSString *name = ([g[@"name"] isKindOfClass:NSString.class] && [g[@"name"] length]) ? g[@"name"] : @"Game";
@@ -5417,24 +5786,47 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 }
 
 -(void)loadCategoriesForGame:(NSString*)slug {
-    _v2Categories = @[];
-    [self reloadCategoriesList];
-    if (!slug.length) { _v2Categories = [self fallbackCategories]; [self reloadCategoriesList]; return; }
+    [self loadCategoriesForGame:slug silent:NO];
+}
+
+-(void)loadCategoriesForGame:(NSString*)slug silent:(BOOL)silent {
+    if (!slug.length) {
+        _categoriesLoading = NO;
+        if (!silent || _v2Categories.count == 0) {
+            _v2Categories = [self fallbackCategories];
+            [self reloadCategoriesList];
+        }
+        return;
+    }
+    if (!silent) {
+        _categoriesLoading = YES;
+        _v2Categories = @[];
+        [self reloadCategoriesList];
+    }
 
     NSString *enc = [slug stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: slug;
     NSString *urlStr = [NSString stringWithFormat:@"%@/api/v2/games/%@/categories?app=%@", kServerBase, enc, ZEN_APP_ID];
     NSURL *u = [NSURL URLWithString:urlStr];
-    if (!u) { _v2Categories = [self fallbackCategories]; [self reloadCategoriesList]; return; }
+    if (!u) {
+        _categoriesLoading = NO;
+        if (!silent || _v2Categories.count == 0) {
+            _v2Categories = [self fallbackCategories];
+            [self reloadCategoriesList];
+        }
+        return;
+    }
 
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:u];
-    [req setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
+    [req setCachePolicy:NSURLRequestReloadIgnoringLocalAndRemoteCacheData];
+    [req setValue:@"no-cache, no-store, must-revalidate" forHTTPHeaderField:@"Cache-Control"];
     req.timeoutInterval = 20.0;
     ZENSignRequest(req, ZENGetHWID());
     __weak ZENMainVC *ws = self;
     NSString *wantSlug = slug;
     [[ZENSecureSession() dataTaskWithRequest:req completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+        NSHTTPURLResponse *hr = [r isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse*)r : nil;
         NSArray *cats = nil;
-        if (d && !e) {
+        if (d && !e && (!hr || (hr.statusCode >= 200 && hr.statusCode < 300))) {
             id j = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
             if ([j isKindOfClass:NSDictionary.class] && [((NSDictionary *)j)[@"categories"] isKindOfClass:NSArray.class]) {
                 cats = ((NSDictionary *)j)[@"categories"];
@@ -5445,17 +5837,45 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
             // Ignore a stale response if the user already moved to another game.
             NSString *cur = [sv currentGameSlug];
             if (cur.length && ![cur isEqualToString:wantSlug]) return;
-            [sv applyCategories:cats];        });
+            sv->_categoriesLoading = NO;
+            if (!cats) {
+                // Transient failure: keep the categories already on screen.
+                if (sv->_v2Categories.count == 0) [sv applyCategories:nil];
+                return;
+            }
+            [sv applyCategories:cats];
+        });
     }] resume];
 }
 
 -(NSString*)currentGameSlug { return _currentGameSlug; }
 
 -(void)applyCategories:(NSArray*)cats {
+    _categoriesLoading = NO;
+    if (!cats) {
+        // Network / API failure on first load: use fallback categories so the app
+        // stays usable offline. A successful empty response is respected below.
+        _v2Categories = [self fallbackCategories];
+        [self reloadCategoriesList];
+        return;
+    }
     NSMutableArray<NSDictionary*> *arr = [NSMutableArray array];
     for (id c in cats) { if ([c isKindOfClass:NSDictionary.class]) [arr addObject:c]; }
-    _v2Categories = arr.count ? arr : [self fallbackCategories];
+    _v2Categories = arr;
     [self reloadCategoriesList];
+    if (_screen == ZENScreenGame) [self updateGameHeader];
+    if (_screen == ZENScreenFunctions && _selectedCategory) {
+        // Keep the selected category metadata fresh (name/path/icon) after refresh.
+        NSString *selId = [_selectedCategory[@"id"] isKindOfClass:NSString.class] ? _selectedCategory[@"id"] : @"";
+        for (NSDictionary *c in _v2Categories) {
+            NSString *cid = [c[@"id"] isKindOfClass:NSString.class] ? c[@"id"] : @"";
+            if (selId.length && [cid isEqualToString:selId]) {
+                _selectedCategory = c;
+                [self fetchFunctionsForCategory:c silent:YES];
+                break;
+            }
+        }
+    }
 }
 
 -(void)reloadCategoriesList {
@@ -5463,7 +5883,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     for (UIView *v in [_catStack.arrangedSubviews copy]) [v removeFromSuperview];
     if (_v2Categories.count == 0) {
         UILabel *empty = [UILabel new];
-        empty.text = @"Loading categories…";
+        empty.text = _categoriesLoading ? @"Loading categories..." : @"No categories available right now.";
         empty.textColor = [ZENTheme silverMute];
         empty.font = [ZENTheme bodyFont];
         empty.textAlignment = NSTextAlignmentCenter;
@@ -5511,12 +5931,12 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [card addSubview:bar];
 
     UIImageView *icon = [UIImageView new]; icon.translatesAutoresizingMaskIntoConstraints = NO;
-    icon.image = [UIImage systemImageNamed:[self iconForCategorySlug:slug]];
-    icon.tintColor = locked ? [ZENTheme danger] : [ZENTheme silver];
     icon.contentMode = UIViewContentModeScaleAspectFit;
     icon.backgroundColor = [ZENTheme glassFillHi];
     icon.layer.cornerRadius = 13; icon.layer.masksToBounds = YES;
     icon.layer.borderWidth = 1.0; icon.layer.borderColor = [ZENTheme hairline].CGColor;
+    NSString *catIconURL = [c[@"icon"] isKindOfClass:NSString.class] ? c[@"icon"] : @"";
+    ZENLoadIconIntoImageView(icon, catIconURL, [UIImage systemImageNamed:[self iconForCategorySlug:slug]], locked ? [ZENTheme danger] : [ZENTheme silver]);
     [card addSubview:icon];
 
     UILabel *nl = [UILabel new]; nl.translatesAutoresizingMaskIntoConstraints = NO;
@@ -7617,6 +8037,13 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
 @end
 
 // ── ZENInjectorVC ─────────────────────────────────────────────────
+@interface ZENInjectorVC ()
+@property (nonatomic, strong) UIView *zenLoader;
+@property (nonatomic, strong) UILabel *zenLoaderStatus;
+@property (nonatomic, strong) CAShapeLayer *zenLoaderRing;
+@property (nonatomic, strong) ZENUpdateVC *zenUpdateVC;
+@end
+
 @implementation ZENInjectorVC
 -(UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleLightContent;}
 -(UIViewController*)childViewControllerForStatusBarStyle{return self.childViewControllers.lastObject;}
@@ -7625,181 +8052,204 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     self.view.frame=UIScreen.mainScreen.bounds;
     self.view.backgroundColor=[ZENTheme black05];
     [[UNUserNotificationCenter currentNotificationCenter] requestAuthorizationWithOptions:(UNAuthorizationOptionAlert|UNAuthorizationOptionSound|UNAuthorizationOptionBadge) completionHandler:^(BOOL g, NSError *e){}];
+    // Clean restart guarantee: restore leftover patch backups at launch, before the
+    // user can even reach the main app, so game files start pristine.
+    ZENBeginBootRestoreCleanup();
     [self showLoadingScreen];
 }
+-(void)zenSetLoaderStatus:(NSString*)text {
+    UILabel *lbl = self.zenLoaderStatus;
+    if (!lbl || !text.length) return;
+    if ([lbl.text isEqualToString:text]) return;
+    lbl.text = text;
+}
+
+-(void)zenHideLoaderWithCompletion:(void(^)(void))completion {
+    UIView *loader = self.zenLoader;
+    self.zenLoader = nil;
+    self.zenLoaderStatus = nil;
+    self.zenLoaderRing = nil;
+    if (!loader) { if (completion) completion(); return; }
+    [UIView animateWithDuration:0.38 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
+        loader.alpha = 0.0;
+        loader.transform = CGAffineTransformMakeScale(1.03, 1.03);
+    } completion:^(BOOL finished) {
+        [loader removeFromSuperview];
+        if (completion) completion();
+    }];
+}
+
+-(void)zenPresentUpdate:(ZENUpdateInfo*)update {
+    [self zenSetLoaderStatus:@"Update available"];
+    ZENUpdateVC *vc = [[ZENUpdateVC alloc] initWithUpdate:update currentVersion:[ZENUpdateManager localVersion]];
+    self.zenUpdateVC = vc;
+    [self addChildViewController:vc];
+    vc.view.frame = self.view.bounds;
+    vc.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    vc.view.alpha = 0.0;
+    [self.view addSubview:vc.view];
+    [vc didMoveToParentViewController:self];
+    __weak typeof(self) ws = self;
+    vc.onContinue = ^{
+        __strong typeof(ws) sv = ws; if (!sv) return;
+        ZENUpdateVC *uv = sv.zenUpdateVC;
+        sv.zenUpdateVC = nil;
+        [UIView animateWithDuration:0.25 animations:^{
+            uv.view.alpha = 0.0;
+        } completion:^(BOOL f) {
+            [uv willMoveToParentViewController:nil];
+            [uv.view removeFromSuperview];
+            [uv removeFromParentViewController];
+            [sv zenContinueStartupAfterUpdate];
+        }];
+    };
+    [UIView animateWithDuration:0.28 animations:^{ vc.view.alpha = 1.0; }];
+}
+
+-(void)zenContinueStartupAfterUpdate {
+    [self zenSetLoaderStatus:@"Loading content"];
+    __weak typeof(self) ws = self;
+    [ZENConfig fetch:^(ZENConfig *c, NSError *e) {
+        __strong typeof(ws) sv = ws; if (!sv) return;
+        if (c) ZENSyncRemoteMedia(c);
+        if (c && c.deviceBanned) {
+            [sv showBlockingGateWithTitle:@"DEVICE BANNED" message:@"This device has been permanently banned by Admin." canRetry:NO];
+            [sv zenHideLoaderWithCompletion:nil];
+            return;
+        }
+        if (c && c.maintenance) {
+            NSString *msg = c.maintMsg;
+            NSString *chan = c.officialChannel;
+            [sv zenHideLoaderWithCompletion:^{ [sv showMaintenanceWithMessage:msg channel:chan]; }];
+            return;
+        }
+        NSString *savedKey = [[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey];
+        if (savedKey.length) {
+            [sv zenSetLoaderStatus:@"Verifying license"];
+            [sv verifySavedKeyDuringLoading:^(BOOL valid) {
+                __strong typeof(ws) sv2 = ws; if (!sv2) return;
+                if (valid) {
+                    [sv2 zenSetLoaderStatus:@"Access Granted"];
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(320 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+                        [sv2 zenHideLoaderWithCompletion:^{ [sv2 showMain]; }];
+                    });
+                } else {
+                    [sv2 zenHideLoaderWithCompletion:^{ [sv2 showAuthAnimated]; }];
+                }
+            }];
+        } else {
+            [sv zenHideLoaderWithCompletion:^{ [sv showAuthAnimated]; }];
+        }
+    }];
+}
+
 -(void)showLoadingScreen{
-    UIView*loader=[[UIView alloc]initWithFrame:self.view.bounds];
-    loader.backgroundColor=[ZENTheme black05];
-    loader.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
-    ZENAddModernBackground(loader);
+    // Clean any previous loader / update overlay (e.g. retry after a gate).
+    if (self.zenUpdateVC) {
+        [self.zenUpdateVC willMoveToParentViewController:nil];
+        [self.zenUpdateVC.view removeFromSuperview];
+        [self.zenUpdateVC removeFromParentViewController];
+        self.zenUpdateVC = nil;
+    }
+    [self.zenLoader removeFromSuperview];
+    self.zenLoader = nil;
+    self.zenLoaderStatus = nil;
 
-    // Full Dark Glass HUD Loading Card
-    UIView *loadCard = [UIView new]; loadCard.translatesAutoresizingMaskIntoConstraints = NO;
-    loadCard.backgroundColor = [ZENTheme black12];
-    loadCard.layer.cornerRadius = 26;
-    loadCard.layer.borderWidth = 1.2;
-    loadCard.layer.borderColor = [ZENRed colorWithAlphaComponent:0.55].CGColor;
-    loadCard.layer.shadowColor = ZENRed.CGColor;
-    loadCard.layer.shadowRadius = 26;
-    loadCard.layer.shadowOpacity = 0.40;
-    loadCard.layer.shadowOffset = CGSizeZero;
-    [loader addSubview:loadCard];
+    UIView *loader = [[UIView alloc] initWithFrame:self.view.bounds];
+    loader.backgroundColor = [ZENTheme black05];
+    loader.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:loader];
+    self.zenLoader = loader;
 
-    UIView *loadRing = [UIView new]; loadRing.translatesAutoresizingMaskIntoConstraints = NO;
-    loadRing.backgroundColor = [ZENTheme black00];
-    loadRing.layer.cornerRadius = 46;
-    loadRing.layer.borderWidth = 1.8;
-    loadRing.layer.borderColor = ZENRed.CGColor;
-    loadRing.layer.shadowColor = ZENRed.CGColor;
-    loadRing.layer.shadowRadius = 20;
-    loadRing.layer.shadowOpacity = 0.70;
-    loadRing.layer.shadowOffset = CGSizeZero;
-    [loadCard addSubview:loadRing];
+    CGFloat ringSize = 132.0;
+    UIView *ringHolder = [UIView new];
+    ringHolder.translatesAutoresizingMaskIntoConstraints = NO;
+    ringHolder.userInteractionEnabled = NO;
+    ringHolder.layer.shadowColor = [ZENTheme silver].CGColor;
+    ringHolder.layer.shadowRadius = 16.0;
+    ringHolder.layer.shadowOpacity = 0.22;
+    ringHolder.layer.shadowOffset = CGSizeZero;
+    [loader addSubview:ringHolder];
 
-    UIImageView *loadLogo = [UIImageView new]; loadLogo.translatesAutoresizingMaskIntoConstraints = NO;
-    loadLogo.contentMode = UIViewContentModeScaleAspectFill;
-    loadLogo.layer.cornerRadius = 35; loadLogo.layer.masksToBounds = YES;
-    loadLogo.image = [UIImage imageNamed:@"App Logo"] ?: [UIImage imageNamed:@"AppLogo"] ?: [UIImage imageNamed:@"app_logo"] ?: ZENLogoImage() ?: [UIImage systemImageNamed:@"crown.fill"];
-    loadLogo.tintColor = ZENRed;
-    [loadRing addSubview:loadLogo];
+    CAShapeLayer *track = [CAShapeLayer layer];
+    track.frame = CGRectMake(0, 0, ringSize, ringSize);
+    track.path = [UIBezierPath bezierPathWithOvalInRect:CGRectInset(track.bounds, 2.0, 2.0)].CGPath;
+    track.fillColor = UIColor.clearColor.CGColor;
+    track.strokeColor = [[ZENTheme silver] colorWithAlphaComponent:0.14].CGColor;
+    track.lineWidth = 2.0;
+    [ringHolder.layer addSublayer:track];
 
-    // Static App Logo only. No logo video is used.
-
-    UILabel *loadBrand = [UILabel new]; loadBrand.translatesAutoresizingMaskIntoConstraints = NO;
-    NSMutableAttributedString *lbAtt = [[NSMutableAttributedString alloc] initWithString:@"ZEN"];
-    [lbAtt addAttribute:NSForegroundColorAttributeName value:[ZENTheme silverHi] range:NSMakeRange(0, lbAtt.length)];
-    [lbAtt addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:22 weight:UIFontWeightBlack] range:NSMakeRange(0, lbAtt.length)];
-    [lbAtt addAttribute:NSKernAttributeName value:@2.6 range:NSMakeRange(0, lbAtt.length)];
-    loadBrand.attributedText = lbAtt;
-    loadBrand.textAlignment = NSTextAlignmentCenter;
-    loadBrand.layer.shadowColor = ZENRed.CGColor; loadBrand.layer.shadowRadius = 10; loadBrand.layer.shadowOpacity = 0.85; loadBrand.layer.shadowOffset = CGSizeZero;
-    [loadCard addSubview:loadBrand];
-
-
-
-    UILabel *sub = [UILabel new]; sub.translatesAutoresizingMaskIntoConstraints = NO;
-    sub.text = @"Initializing ZEN Engine...";
-    sub.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
-    sub.textColor = [ZENTheme silverMid];
-    sub.textAlignment = NSTextAlignmentCenter;
-    [loadCard addSubview:sub];
-
-    UILabel *pctLbl = [UILabel new]; pctLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    pctLbl.text = @"15%";
-    pctLbl.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightBlack];
-    pctLbl.textColor = [ZENTheme silverHi];
-    [loadCard addSubview:pctLbl];
-
-    UIView *pTrack = [UIView new]; pTrack.translatesAutoresizingMaskIntoConstraints = NO;
-    pTrack.backgroundColor = [ZENTheme glassFillHi];
-    pTrack.layer.cornerRadius = 4.5; pTrack.clipsToBounds = YES;
-    pTrack.layer.borderWidth = 0.8; pTrack.layer.borderColor = [ZENRed colorWithAlphaComponent:0.40].CGColor;
-    [loadCard addSubview:pTrack];
-
-    UIView *pBar = [UIView new]; pBar.translatesAutoresizingMaskIntoConstraints = NO;
-    pBar.backgroundColor = ZENRed; pBar.layer.cornerRadius = 4.5;
-    pBar.layer.shadowColor = ZENRed.CGColor; pBar.layer.shadowOffset = CGSizeZero; pBar.layer.shadowRadius = 8; pBar.layer.shadowOpacity = 0.9;
-    [pTrack addSubview:pBar];
-
-    CAGradientLayer *barGrad = [CAGradientLayer layer];
-    barGrad.frame = CGRectMake(0, 0, 260, 9);
-    barGrad.colors = @[(id)[ZENTheme silverMute].CGColor, (id)[ZENTheme silverHi].CGColor];
-    barGrad.startPoint = CGPointMake(0, 0.5); barGrad.endPoint = CGPointMake(1, 0.5);
-    [pBar.layer insertSublayer:barGrad atIndex:0];
-
-    NSString *osVer = [UIDevice currentDevice].systemVersion;
-    UILabel *devLoad = [UILabel new]; devLoad.translatesAutoresizingMaskIntoConstraints = NO;
-    devLoad.text = [NSString stringWithFormat:@"iOS %@  •  SECURE SANDBOX", osVer];
-    devLoad.font = [UIFont monospacedSystemFontOfSize:9 weight:UIFontWeightBold];
-    devLoad.textColor = [ZENTheme silverMute];
-    devLoad.textAlignment = NSTextAlignmentCenter;
-    [loadCard addSubview:devLoad];
-
-    NSLayoutConstraint *pWidth = [pBar.widthAnchor constraintEqualToConstant:36];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [loadCard.centerXAnchor constraintEqualToAnchor:loader.centerXAnchor],
-        [loadCard.centerYAnchor constraintEqualToAnchor:loader.centerYAnchor],
-        [loadCard.widthAnchor constraintEqualToConstant:300],
-
-        [loadRing.topAnchor constraintEqualToAnchor:loadCard.topAnchor constant:28],
-        [loadRing.centerXAnchor constraintEqualToAnchor:loadCard.centerXAnchor],
-        [loadRing.widthAnchor constraintEqualToConstant:92],
-        [loadRing.heightAnchor constraintEqualToConstant:92],
-        [loadLogo.centerXAnchor constraintEqualToAnchor:loadRing.centerXAnchor],
-        [loadLogo.centerYAnchor constraintEqualToAnchor:loadRing.centerYAnchor],
-        [loadLogo.widthAnchor constraintEqualToConstant:70],
-        [loadLogo.heightAnchor constraintEqualToConstant:70],
-
-        [loadBrand.topAnchor constraintEqualToAnchor:loadRing.bottomAnchor constant:16],
-        [loadBrand.centerXAnchor constraintEqualToAnchor:loadCard.centerXAnchor],
-
-        [sub.topAnchor constraintEqualToAnchor:loadBrand.bottomAnchor constant:22],
-        [sub.leadingAnchor constraintEqualToAnchor:loadCard.leadingAnchor constant:20],
-        [pctLbl.centerYAnchor constraintEqualToAnchor:sub.centerYAnchor],
-        [pctLbl.trailingAnchor constraintEqualToAnchor:loadCard.trailingAnchor constant:-20],
-
-        [pTrack.topAnchor constraintEqualToAnchor:sub.bottomAnchor constant:10],
-        [pTrack.leadingAnchor constraintEqualToAnchor:loadCard.leadingAnchor constant:20],
-        [pTrack.trailingAnchor constraintEqualToAnchor:loadCard.trailingAnchor constant:-20],
-        [pTrack.heightAnchor constraintEqualToConstant:9],
-
-        [pBar.leadingAnchor constraintEqualToAnchor:pTrack.leadingAnchor],
-        [pBar.topAnchor constraintEqualToAnchor:pTrack.topAnchor],
-        [pBar.bottomAnchor constraintEqualToAnchor:pTrack.bottomAnchor],
-        pWidth,
-
-        [devLoad.topAnchor constraintEqualToAnchor:pTrack.bottomAnchor constant:14],
-        [devLoad.centerXAnchor constraintEqualToAnchor:loadCard.centerXAnchor],
-        [devLoad.bottomAnchor constraintEqualToAnchor:loadCard.bottomAnchor constant:-22],
-    ]];
-
-    CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
-    pulse.fromValue = @0.94; pulse.toValue = @1.06; pulse.duration = 0.95;
-    pulse.autoreverses = YES; pulse.repeatCount = HUGE_VALF;
-    [loadRing.layer addAnimation:pulse forKey:@"jesterPulse"];
+    CAShapeLayer *arc = [CAShapeLayer layer];
+    arc.frame = track.frame;
+    arc.path = track.path;
+    arc.fillColor = UIColor.clearColor.CGColor;
+    arc.strokeColor = [ZENTheme silverHi].CGColor;
+    arc.lineWidth = 2.6;
+    arc.lineCap = kCALineCapRound;
+    arc.strokeStart = 0.0;
+    arc.strokeEnd = 0.28;
+    [ringHolder.layer addSublayer:arc];
+    self.zenLoaderRing = arc;
 
     CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
-    spin.fromValue = @(-0.08); spin.toValue = @(0.08); spin.duration = 1.4;
-    spin.autoreverses = YES; spin.repeatCount = HUGE_VALF;
-    spin.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    [loadLogo.layer addAnimation:spin forKey:@"jesterLogoAnim"];
+    spin.fromValue = @0.0;
+    spin.toValue = @(M_PI * 2.0);
+    spin.duration = 1.05;
+    spin.repeatCount = HUGE_VALF;
+    spin.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+    [arc addAnimation:spin forKey:@"zenLoaderSpin"];
 
-    [self.view addSubview:loader];
-    ZENAddFallingParticles(loader);
+    UIImageView *logo = [UIImageView new];
+    logo.translatesAutoresizingMaskIntoConstraints = NO;
+    logo.image = ZENLogoImage();
+    logo.contentMode = UIViewContentModeScaleAspectFill;
+    logo.clipsToBounds = YES;
+    logo.layer.cornerRadius = 21.0;
+    logo.layer.borderWidth = 1.0;
+    logo.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
+    [ringHolder addSubview:logo];
 
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        pWidth.constant = 130;
-        pctLbl.text = @"50%";
-        [UIView animateWithDuration:0.35 animations:^{ [loader layoutIfNeeded]; }];
-        sub.text = @"Securing Container Bridge...";
-    });
-    
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 600 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        pWidth.constant = 210;
-        pctLbl.text = @"82%";
-        [UIView animateWithDuration:0.35 animations:^{ [loader layoutIfNeeded]; }];
-        sub.text = @"Syncing Jester Auth Node...";
-    });
-    
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 950 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        pWidth.constant = 260;
-        pctLbl.text = @"100%";
-        pctLbl.textColor = ZENGreen;
-        [UIView animateWithDuration:0.25 animations:^{ [loader layoutIfNeeded]; }];
-        sub.text = @"System Armed & Ready";
-        sub.textColor = ZENGreen;
-    });
-    
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    UILabel *status = [UILabel new];
+    status.translatesAutoresizingMaskIntoConstraints = NO;
+    status.text = @"Checking for updates";
+    status.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightSemibold];
+    status.textColor = [ZENTheme silverMid];
+    status.textAlignment = NSTextAlignmentCenter;
+    status.numberOfLines = 1;
+    status.adjustsFontSizeToFitWidth = YES;
+    status.minimumScaleFactor = 0.8;
+    [loader addSubview:status];
+    self.zenLoaderStatus = status;
+
+    [NSLayoutConstraint activateConstraints:@[
+        [ringHolder.centerXAnchor constraintEqualToAnchor:loader.centerXAnchor],
+        [ringHolder.centerYAnchor constraintEqualToAnchor:loader.centerYAnchor constant:-14],
+        [ringHolder.widthAnchor constraintEqualToConstant:ringSize],
+        [ringHolder.heightAnchor constraintEqualToConstant:ringSize],
+        [logo.centerXAnchor constraintEqualToAnchor:ringHolder.centerXAnchor],
+        [logo.centerYAnchor constraintEqualToAnchor:ringHolder.centerYAnchor],
+        [logo.widthAnchor constraintEqualToConstant:78],
+        [logo.heightAnchor constraintEqualToConstant:78],
+        [status.topAnchor constraintEqualToAnchor:ringHolder.bottomAnchor constant:26],
+        [status.leadingAnchor constraintEqualToAnchor:loader.leadingAnchor constant:32],
+        [status.trailingAnchor constraintEqualToAnchor:loader.trailingAnchor constant:-32],
+    ]];
+
+    loader.alpha = 0.0;
+    [UIView animateWithDuration:0.22 animations:^{ loader.alpha = 1.0; }];
+
+    __weak typeof(self) ws = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(320 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(ws) sv = ws;
+        if (!sv || sv.zenLoader != loader) return;
         if (!ZENAntiCrackCheck()) {
-            [self showBlockingGateWithTitle:@"SECURITY ALERT" message:@"Debugger or hooking framework detected.\nRemove tweaks/debugger and reopen ZEN PROXY." canRetry:NO];
-            [UIView animateWithDuration:0.35 animations:^{ loader.alpha = 0; } completion:^(BOOL f){ [loader removeFromSuperview]; }];
+            [sv showBlockingGateWithTitle:@"SECURITY ALERT" message:@"Debugger or hooking framework detected.\nRemove tweaks/debugger and reopen ZEN PROXY." canRetry:NO];
+            [sv zenHideLoaderWithCompletion:nil];
             return;
         }
         if (ZENIsVPNOrProxyActive()) {
-            [self showBlockingGateWithTitle:@"VPN / PROXY DETECTED" message:@"Please turn off your VPN or Proxy and tap Retry." canRetry:YES];
-            [UIView animateWithDuration:0.35 animations:^{ loader.alpha = 0; } completion:^(BOOL f){ [loader removeFromSuperview]; }];
+            [sv showBlockingGateWithTitle:@"VPN / PROXY DETECTED" message:@"Please turn off your VPN or Proxy and tap Retry." canRetry:YES];
+            [sv zenHideLoaderWithCompletion:nil];
             return;
         }
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
@@ -7808,47 +8258,18 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
                 ZENFindContainerForMode(@"com.dts.freefiremax", @"FFMAX", nil);
             }
         });
-        [ZENConfig fetch:^(ZENConfig *c, NSError *e) {
-            if (c) ZENSyncRemoteMedia(c);
-            if (c && c.deviceBanned) {
-                [self showBlockingGateWithTitle:@"DEVICE BANNED" message:@"This device has been permanently banned by Admin." canRetry:NO];
-                [loader removeFromSuperview];
+
+        // Real app-update check (update.json manifest + GitHub Releases + live config
+        // version) before any content is fetched or the main app is shown.
+        [sv zenSetLoaderStatus:@"Checking for updates"];
+        [ZENUpdateManager checkForUpdateWithHWID:ZENGetHWID() completion:^(ZENUpdateInfo *update, NSError *error) {
+            __strong typeof(ws) sv2 = ws;
+            if (!sv2 || sv2.zenLoader != loader) return;
+            if (update && [ZENUpdateManager isVersion:update.version newerThan:[ZENUpdateManager localVersion]]) {
+                [sv2 zenPresentUpdate:update];
                 return;
             }
-            if (c && c.maintenance) {
-                [self showMaintenanceWithMessage:c.maintMsg channel:c.officialChannel];
-                [loader removeFromSuperview];
-            } else {
-                NSString *savedKey = [[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey];
-                if (savedKey.length) {
-                    sub.text = @"Verifying saved key...";
-                    pctLbl.text = @"VERIFY";
-                    [self verifySavedKeyDuringLoading:^(BOOL valid) {
-                        if (valid) {
-                            sub.text = @"Access Granted";
-                            pctLbl.text = @"100%";
-                            pctLbl.textColor = ZENGreen;
-                            [self showMain];
-                        } else {
-                            [self showAuthAnimated];
-                        }
-                        [UIView animateWithDuration:0.42 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
-                            loader.alpha = 0;
-                            loader.transform = CGAffineTransformMakeScale(1.06, 1.06);
-                        } completion:^(BOOL f){
-                            [loader removeFromSuperview];
-                        }];
-                    }];
-                } else {
-                    [self showAuthAnimated];
-                    [UIView animateWithDuration:0.42 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
-                        loader.alpha = 0;
-                        loader.transform = CGAffineTransformMakeScale(1.06, 1.06);
-                    } completion:^(BOOL f){
-                        [loader removeFromSuperview];
-                    }];
-                }
-            }
+            [sv2 zenContinueStartupAfterUpdate];
         }];
     });
 }
