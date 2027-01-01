@@ -1265,7 +1265,7 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     self.sw = [UISwitch new];
     self.sw.translatesAutoresizingMaskIntoConstraints = NO;
     [ZENTheme styleSwitch:self.sw];
-    self.sw.transform = CGAffineTransformMakeScale(0.82, 0.82);
+    self.sw.transform = CGAffineTransformMakeScale(1.05, 1.05);
     [self.sw addTarget:self action:@selector(swCh:) forControlEvents:UIControlEventValueChanged];
     [_card addSubview:self.sw];
 
@@ -1300,8 +1300,8 @@ static UIImage* ZENFixOrientation(UIImage* src) {
         [_num.centerYAnchor constraintEqualToAnchor:_numBadge.centerYAnchor],
         [_customIcon.centerXAnchor constraintEqualToAnchor:_numBadge.centerXAnchor],
         [_customIcon.centerYAnchor constraintEqualToAnchor:_numBadge.centerYAnchor],
-        [_customIcon.widthAnchor constraintEqualToConstant:28],
-        [_customIcon.heightAnchor constraintEqualToConstant:28],
+        [_customIcon.widthAnchor constraintEqualToConstant:38],
+        [_customIcon.heightAnchor constraintEqualToConstant:38],
 
         [_name.leadingAnchor constraintEqualToAnchor:_numBadge.trailingAnchor constant:12],
         [_name.topAnchor constraintEqualToAnchor:_card.topAnchor constant:13],
@@ -1770,15 +1770,41 @@ static UIImage *ZENLogoImage(void) {
     return cached;
 }
 static void ZENAddModernBackground(UIView *view) {
-    if(!view)return;
-    // Pure deep black + static silver starfield (replaces old white/red rings).
-    view.backgroundColor = [ZENTheme black05];
-    if (![view viewWithTag:7711]) {
-        ZENStarfieldView *stars = [[ZENStarfieldView alloc] initWithFrame:view.bounds];
-        stars.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        stars.tag = 7711;
-        [view insertSubview:stars atIndex:0];
+    if (!view) return;
+    // Clean deep-black background with a small number of subtle sky-like dots.
+    // No large stars, no falling-star effect, no white/grey haze.
+    view.backgroundColor = [ZENTheme black00];
+    UIView *oldDots = [view viewWithTag:7711];
+    if (oldDots) [oldDots removeFromSuperview];
+
+    UIView *dots = [[UIView alloc] initWithFrame:view.bounds];
+    dots.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    dots.userInteractionEnabled = NO;
+    dots.tag = 7711;
+
+    CGSize sz = view.bounds.size;
+    NSArray<NSValue *> *points = @[
+        [NSValue valueWithCGPoint:CGPointMake(sz.width*0.10, sz.height*0.16)],
+        [NSValue valueWithCGPoint:CGPointMake(sz.width*0.24, sz.height*0.30)],
+        [NSValue valueWithCGPoint:CGPointMake(sz.width*0.39, sz.height*0.11)],
+        [NSValue valueWithCGPoint:CGPointMake(sz.width*0.55, sz.height*0.24)],
+        [NSValue valueWithCGPoint:CGPointMake(sz.width*0.73, sz.height*0.13)],
+        [NSValue valueWithCGPoint:CGPointMake(sz.width*0.88, sz.height*0.32)],
+        [NSValue valueWithCGPoint:CGPointMake(sz.width*0.17, sz.height*0.58)],
+        [NSValue valueWithCGPoint:CGPointMake(sz.width*0.47, sz.height*0.66)],
+        [NSValue valueWithCGPoint:CGPointMake(sz.width*0.81, sz.height*0.61)],
+        [NSValue valueWithCGPoint:CGPointMake(sz.width*0.92, sz.height*0.82)],
+        [NSValue valueWithCGPoint:CGPointMake(sz.width*0.31, sz.height*0.86)],
+        [NSValue valueWithCGPoint:CGPointMake(sz.width*0.63, sz.height*0.91)]
+    ];
+    for (NSValue *v in points) {
+        CGPoint p = v.CGPointValue;
+        UIView *dot = [[UIView alloc] initWithFrame:CGRectMake(p.x-1.0, p.y-1.0, 2.0, 2.0)];
+        dot.backgroundColor = [[ZENTheme silver] colorWithAlphaComponent:0.20];
+        dot.layer.cornerRadius = 1.0;
+        [dots addSubview:dot];
     }
+    [view insertSubview:dots atIndex:0];
 }
 
 // ── Falling Particle Effect (CAEmitterLayer) ───────────────────────
@@ -1962,7 +1988,7 @@ static void ZENApplyModernButton(UIButton *btn) {
     _f.keyboardAppearance = UIKeyboardAppearanceDark;
     _f.returnKeyType = UIReturnKeyDone;
     _f.delegate = self;
-    _f.attributedPlaceholder = [[NSAttributedString alloc] initWithString:@"ZEN-XXXX-XXXX-XXXX"
+    _f.attributedPlaceholder = [[NSAttributedString alloc] initWithString:@"Enter your key here"
         attributes:@{NSForegroundColorAttributeName:[ZENTheme silverMute],
                      NSFontAttributeName:[UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightMedium]}];
     NSString *savedKey = [[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey];
@@ -1983,7 +2009,7 @@ static void ZENApplyModernButton(UIButton *btn) {
 
     _btn = [UIButton buttonWithType:UIButtonTypeSystem];
     _btn.translatesAutoresizingMaskIntoConstraints = NO;
-    NSMutableAttributedString *btnTitle = [[NSMutableAttributedString alloc] initWithString:@"VERIFY & CONTINUE"];
+    NSMutableAttributedString *btnTitle = [[NSMutableAttributedString alloc] initWithString:@"ACTIVATE"];
     [btnTitle addAttribute:NSForegroundColorAttributeName value:[ZENTheme onSilverButton] range:NSMakeRange(0, btnTitle.length)];
     [btnTitle addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:14 weight:UIFontWeightHeavy] range:NSMakeRange(0, btnTitle.length)];
     [btnTitle addAttribute:NSKernAttributeName value:@1.0 range:NSMakeRange(0, btnTitle.length)];
@@ -2027,7 +2053,7 @@ static void ZENApplyModernButton(UIButton *btn) {
         [visibleGuide.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [visibleGuide.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
 
-        [_heroRing.topAnchor constraintEqualToAnchor:visibleGuide.topAnchor constant:8],
+        [_heroRing.topAnchor constraintEqualToAnchor:visibleGuide.topAnchor constant:34],
         [_heroRing.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [_heroRing.widthAnchor constraintEqualToConstant:60],
         [_heroRing.heightAnchor constraintEqualToConstant:60],
@@ -2041,16 +2067,16 @@ static void ZENApplyModernButton(UIButton *btn) {
         [orbitHost.widthAnchor constraintEqualToConstant:92],
         [orbitHost.heightAnchor constraintEqualToConstant:92],
 
-        [title.topAnchor constraintEqualToAnchor:orbitHost.bottomAnchor constant:2],
+        [title.topAnchor constraintEqualToAnchor:orbitHost.bottomAnchor constant:0],
         [title.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
 
-        [subtitle.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:4],
+        [subtitle.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:2],
         [subtitle.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:24],
         [subtitle.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-24],
 
         [_card.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:20],
         [_card.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-20],
-        [_card.centerYAnchor constraintEqualToAnchor:visibleGuide.centerYAnchor constant:16],
+        [_card.topAnchor constraintEqualToAnchor:subtitle.bottomAnchor constant:10],
 
         [cap.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:18],
         [cap.topAnchor constraintEqualToAnchor:_card.topAnchor constant:18],
@@ -2702,6 +2728,7 @@ static const NSInteger ZENScreenSettings  = 4;
     UILabel *_topTitle, *_topSub;
     UIStackView *_gamesStack, *_catStack;
     UILabel *_gameNameLbl, *_gameDescLbl, *_gameModeLbl;
+    UIImageView *_gameHeaderIcon;
     NSArray<NSDictionary*> *_v2Games, *_v2Categories;
     NSString *_currentGameSlug;
 
@@ -2725,6 +2752,8 @@ static const NSInteger ZENScreenSettings  = 4;
     NSString *_busyKey;                // key of the slot being applied/restored
     BOOL _busyRequestedOn;             // switch position requested for _busyKey
     NSString *_functionsError;         // last online functions load error (shown when list empty)
+    NSMutableDictionary<NSString*,NSArray*> *_prefetchedCategories;
+    NSMutableDictionary<NSString*,NSArray*> *_prefetchedFunctions;
 }
 -(NSMutableSet<NSString*> *)activeSlotKeys {
     if (!_activeSlotKeys) _activeSlotKeys = [NSMutableSet set];
@@ -4917,7 +4946,15 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         _functionsLoading = YES;
         _functionsError = nil;
         _usingV2Functions = YES;
-        _v2Slots = @[];
+        NSArray *prefetched = _prefetchedFunctions[cid];
+        if (prefetched.count) {
+            NSMutableArray<ZENSlot*> *m = [NSMutableArray arrayWithCapacity:prefetched.count];
+            NSString *catPath = [cat[@"path"] isKindOfClass:NSString.class] ? cat[@"path"] : @"";
+            for (id f in prefetched) if ([f isKindOfClass:NSDictionary.class]) [m addObject:[self zenSlotFromV2Function:f categoryPath:catPath]];
+            _v2Slots = m;
+        } else {
+            _v2Slots = @[];
+        }
         [_tv reloadData];
         [self updateFunctionsStatus];
     }
@@ -4982,6 +5019,8 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 }
 -(void)functionsPullRefresh:(UIRefreshControl*)rc {
     [ZENIconCache() removeAllObjects];
+    [_prefetchedCategories removeAllObjects];
+    [_prefetchedFunctions removeAllObjects];
     [self loadConfig];
     [self refreshAllOnlineContent];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -6163,7 +6202,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [tabBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:12],
         [tabBar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
         [tabBar.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-6],
-        [tabBar.heightAnchor constraintEqualToConstant:54],
+        [tabBar.heightAnchor constraintEqualToConstant:64],
 
         [dockBlur.topAnchor constraintEqualToAnchor:tabBar.topAnchor],
         [dockBlur.bottomAnchor constraintEqualToAnchor:tabBar.bottomAnchor],
@@ -6195,8 +6234,10 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 -(void)typePillTap:(UITapGestureRecognizer*)g { [self goHome]; }
 -(void)changeGameTap { [self goHome]; }
 -(void)showHomeScreen {
-    [self loadGames];
     [self showScreen:ZENScreenHome animated:NO];
+    // Start online catalog loading immediately so games/categories/functions
+    // are ready before the user drills into them.
+    [self loadGames];
 }
 
 -(NSString*)gameModeForSlug:(NSString*)slug {
@@ -6248,6 +6289,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     for (id g in games) { if ([g isKindOfClass:NSDictionary.class]) [arr addObject:g]; }
     _v2Games = arr;
     [self reloadGamesList];
+    [self preloadOnlineCatalog];
 }
 
 -(void)reloadGamesList {
@@ -6369,6 +6411,59 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     return a;
 }
 
+-(void)preloadOnlineCatalog {
+    if (!_prefetchedCategories) _prefetchedCategories = [NSMutableDictionary dictionary];
+    if (!_prefetchedFunctions) _prefetchedFunctions = [NSMutableDictionary dictionary];
+
+    NSArray *games = [_v2Games copy];
+    if (!games.count) return;
+
+    __weak ZENMainVC *ws = self;
+    for (NSDictionary *g in games) {
+        NSString *slug = [g[@"slug"] isKindOfClass:NSString.class] ? g[@"slug"] : @"";
+        if (!slug.length) continue;
+        NSString *enc = [slug stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLPathAllowedCharacterSet] ?: slug;
+        NSString *urlStr = [NSString stringWithFormat:@"%@/api/v2/games/%@/categories?app=%@", kServerBase, enc, ZEN_APP_ID];
+        NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlStr]];
+        req.cachePolicy = NSURLRequestReloadIgnoringLocalAndRemoteCacheData;
+        [req setValue:@"no-cache, no-store, must-revalidate" forHTTPHeaderField:@"Cache-Control"];
+        ZENSignRequest(req, ZENGetHWID());
+        [[ZENSecureSession() dataTaskWithRequest:req completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+            NSHTTPURLResponse *hr = [r isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse *)r : nil;
+            id j = (d && !e && (!hr || (hr.statusCode >= 200 && hr.statusCode < 300))) ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+            NSArray *cats = [j isKindOfClass:NSDictionary.class] && [j[@"categories"] isKindOfClass:NSArray.class] ? j[@"categories"] : nil;
+            if (!cats) return;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                __strong ZENMainVC *sv = ws; if (!sv) return;
+                sv->_prefetchedCategories[slug] = cats;
+                if ([sv->_currentGameSlug isEqualToString:slug]) {
+                    [sv applyCategories:cats];
+                }
+                for (NSDictionary *cat in cats) {
+                    NSString *cid = [cat[@"id"] isKindOfClass:NSString.class] ? cat[@"id"] : @"";
+                    if (!cid.length) continue;
+                    NSString *fURL = [NSString stringWithFormat:@"%@/api/v2/categories/%@/functions",
+                                      kServerBase, [cid stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLPathAllowedCharacterSet] ?: cid];
+                    NSMutableURLRequest *fr = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:fURL]];
+                    fr.cachePolicy = NSURLRequestReloadIgnoringLocalAndRemoteCacheData;
+                    [fr setValue:@"no-cache, no-store, must-revalidate" forHTTPHeaderField:@"Cache-Control"];
+                    ZENSignRequest(fr, ZENGetHWID());
+                    [[ZENSecureSession() dataTaskWithRequest:fr completionHandler:^(NSData *fd, NSURLResponse *fresp, NSError *fe) {
+                        NSHTTPURLResponse *fhr = [fresp isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse *)fresp : nil;
+                        id fj = (fd && !fe && (!fhr || (fhr.statusCode >= 200 && fhr.statusCode < 300))) ? [NSJSONSerialization JSONObjectWithData:fd options:0 error:nil] : nil;
+                        NSArray *funcs = [fj isKindOfClass:NSDictionary.class] && [fj[@"functions"] isKindOfClass:NSArray.class] ? fj[@"functions"] : nil;
+                        if (!funcs) return;
+                        dispatch_async(dispatch_get_main_queue(), ^{
+                            __strong ZENMainVC *sv2 = ws; if (!sv2) return;
+                            sv2->_prefetchedFunctions[cid] = funcs;
+                        });
+                    }] resume];
+                }
+            });
+        }] resume];
+    }
+}
+
 -(void)loadCategoriesForGame:(NSString*)slug {
     [self loadCategoriesForGame:slug silent:NO];
 }
@@ -6384,8 +6479,13 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     }
     if (!silent) {
         _categoriesLoading = YES;
-        _v2Categories = @[];
-        [self reloadCategoriesList];
+        NSArray *prefetched = _prefetchedCategories[slug];
+        if (prefetched.count) {
+            [self applyCategories:prefetched];
+        } else {
+            _v2Categories = @[];
+            [self reloadCategoriesList];
+        }
     }
 
     NSString *enc = [slug stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: slug;
@@ -6509,11 +6609,6 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     card.alpha = locked ? 0.6 : 1.0;
     [card addTarget:self action:@selector(categoryCardTap:) forControlEvents:UIControlEventTouchUpInside];
 
-    UIView *bar = [UIView new]; bar.translatesAutoresizingMaskIntoConstraints = NO;
-    bar.backgroundColor = locked ? [ZENTheme danger] : [ZENTheme silver];
-    bar.layer.cornerRadius = 1.5;
-    [card addSubview:bar];
-
     UIImageView *icon = [UIImageView new]; icon.translatesAutoresizingMaskIntoConstraints = NO;
     icon.contentMode = UIViewContentModeScaleAspectFit;
     icon.backgroundColor = [ZENTheme glassFillHi];
@@ -6549,14 +6644,10 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 
     [NSLayoutConstraint activateConstraints:@[
         [bar.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:12],
-        [bar.topAnchor constraintEqualToAnchor:card.topAnchor constant:20],
-        [bar.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-20],
-        [bar.widthAnchor constraintEqualToConstant:3],
-
-        [icon.leadingAnchor constraintEqualToAnchor:bar.trailingAnchor constant:12],
+        [icon.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
         [icon.centerYAnchor constraintEqualToAnchor:card.centerYAnchor],
-        [icon.widthAnchor constraintEqualToConstant:44],
-        [icon.heightAnchor constraintEqualToConstant:44],
+        [icon.widthAnchor constraintEqualToConstant:52],
+        [icon.heightAnchor constraintEqualToConstant:52],
 
         [trail.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16],
         [trail.centerYAnchor constraintEqualToAnchor:card.centerYAnchor],
@@ -6594,6 +6685,10 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     NSString *desc = [g[@"description"] isKindOfClass:NSString.class] ? g[@"description"] : @"";
     if (_gameNameLbl) _gameNameLbl.text = name;
     if (_gameDescLbl) _gameDescLbl.text = desc.length ? desc : @"Choose a category to browse its functions";
+    if (_gameHeaderIcon) {
+        NSString *iconURL = [g[@"icon"] isKindOfClass:NSString.class] ? g[@"icon"] : @"";
+        ZENLoadIconIntoImageView(_gameHeaderIcon, iconURL, [UIImage systemImageNamed:@"gamecontroller.fill"], [ZENTheme silver]);
+    }
     BOOL isMax = [self.selectedGameMode isEqualToString:@"FFMAX"];
     if (_gameModeLbl) {
         _gameModeLbl.text = self.selectedGameMode.length ? (isMax ? @"FF MAX" : @"FF NORMAL") : @"NOT SELECTED";
@@ -6818,9 +6913,9 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [sv addSubview:content];
 
     UIView *hdr = [UIView new]; hdr.translatesAutoresizingMaskIntoConstraints = NO;
-    hdr.backgroundColor = [ZENTheme black12];
+    hdr.backgroundColor = [ZENTheme black00];
     hdr.layer.cornerRadius = 22;
-    hdr.layer.borderWidth = 1.2;
+    hdr.layer.borderWidth = 0.8;
     hdr.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
     hdr.layer.shadowColor = [ZENTheme silver].CGColor;
     hdr.layer.shadowRadius = 16; hdr.layer.shadowOpacity = 0.20; hdr.layer.shadowOffset = CGSizeZero;
@@ -6834,6 +6929,8 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     gIcon.layer.cornerRadius = 20; gIcon.layer.masksToBounds = YES;
     gIcon.layer.borderWidth = 1.0; gIcon.layer.borderColor = [ZENTheme hairline].CGColor;
     [hdr addSubview:gIcon];
+
+    _gameHeaderIcon = gIcon;
 
     _gameNameLbl = [UILabel new]; _gameNameLbl.translatesAutoresizingMaskIntoConstraints = NO;
     _gameNameLbl.text = @"SELECT GAME";
