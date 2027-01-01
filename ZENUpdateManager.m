@@ -64,7 +64,7 @@ static NSString *const kZenUpdateReleasesAPI = @"https://api.github.com/repos/ol
     [req setValue:@"no-cache, no-store, must-revalidate" forHTTPHeaderField:@"Cache-Control"];
     [req setValue:@"no-cache" forHTTPHeaderField:@"Pragma"];
     [req setValue:[NSString stringWithFormat:@"ZENInjector/%@ (update-check)", [self localVersion]] forHTTPHeaderField:@"User-Agent"];
-    [[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+    [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         if (!data || error) {
             completion(nil, error ?: [NSError errorWithDomain:@"zen.update" code:-2 userInfo:nil]);
             return;
