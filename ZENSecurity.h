@@ -61,7 +61,13 @@ static inline void ZENSignRequest(NSMutableURLRequest *req, NSString *hwid) {
     [req setValue:ZEN_APP_ID forHTTPHeaderField:@"X-App-Id"];
     if (!hwid.length) return;
 
-    NSString *key = ZENGetSessionKey();
+    // The backend normalizes every license key with trim + uppercase before
+    // creating/verifying the session and before computing the expected HMAC.
+    // The key field does not autocapitalize, so normalize here too — otherwise
+    // lowercase-containing keys produce a different signature ("Bad Signature"
+    // and empty signed /config + v2 function responses).
+    NSString *key = [[ZENGetSessionKey() stringByTrimmingCharactersInSet:
+                      [NSCharacterSet whitespaceAndNewlineCharacterSet]] uppercaseString] ?: @"";
     NSString *tok = ZENGetSessionToken();
     NSString *encKey = ZENGetSessionEncKey();
     if (!key.length || !tok.length || !encKey.length) return;

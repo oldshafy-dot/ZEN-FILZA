@@ -1339,6 +1339,44 @@ static UIImage *ZENLoadAnimatedGIF(NSString *name) {
         stars.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         stars.tag = 7711;
         [self addSubview:stars];
+
+        // Slow drifting silver stars (cheap CA emitter) so the background
+        // actually moves. The Background Effects switch fades this whole view.
+        if (!UIAccessibilityIsReduceMotionEnabled()) {
+            CAEmitterLayer *em = [CAEmitterLayer layer];
+            em.name = @"zen.moving.stars";
+            em.emitterShape = kCAEmitterLayerRectangle;
+            em.emitterMode = kCAEmitterLayerVolume;
+            em.renderMode = kCAEmitterLayerOldestFirst;
+            em.emitterPosition = CGPointMake(frame.size.width / 2.0, -8);
+            em.emitterSize = CGSizeMake(frame.size.width, 1);
+
+            UIGraphicsImageRenderer *rr = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(12, 12)];
+            UIImage *dot = [rr imageWithActions:^(UIGraphicsImageRendererContext *rc) {
+                CGContextRef cc = rc.CGContext;
+                CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+                CGGradientRef gg = CGGradientCreateWithColors(cs,
+                    (__bridge CFArrayRef)@[(id)[UIColor whiteColor].CGColor,
+                                           (id)[UIColor colorWithWhite:1 alpha:0].CGColor], NULL);
+                CGContextDrawRadialGradient(cc, gg, CGPointMake(6,6), 0, CGPointMake(6,6), 6, 0);
+                CGGradientRelease(gg); CGColorSpaceRelease(cs);
+            }];
+
+            CAEmitterCell *cell = [CAEmitterCell emitterCell];
+            cell.contents = (__bridge id)dot.CGImage;
+            cell.birthRate = 1.4;
+            cell.lifetime = 28;
+            cell.velocity = 12; cell.velocityRange = 8;
+            cell.yAcceleration = 3.0;
+            cell.emissionLongitude = (CGFloat)M_PI_2;
+            cell.emissionRange = 0.45;
+            cell.scale = 0.55; cell.scaleRange = 0.35;
+            cell.alphaRange = 0.5;
+            cell.alphaSpeed = -0.035;
+            cell.color = [ZENTheme silver].CGColor;
+            em.emitterCells = @[cell];
+            [self.layer addSublayer:em];
+        }
     }
     return self;
 }
@@ -1348,6 +1386,14 @@ static UIImage *ZENLoadAnimatedGIF(NSString *name) {
     [super layoutSubviews];
     ZENStarfieldView *stars = (ZENStarfieldView *)[self viewWithTag:7711];
     if ([stars isKindOfClass:ZENStarfieldView.class]) stars.frame = self.bounds;
+    for (CALayer *l in self.layer.sublayers) {
+        if ([l isKindOfClass:CAEmitterLayer.class] && [l.name isEqualToString:@"zen.moving.stars"]) {
+            CAEmitterLayer *em = (CAEmitterLayer *)l;
+            em.frame = self.bounds;
+            em.emitterPosition = CGPointMake(self.bounds.size.width / 2.0, -8);
+            em.emitterSize = CGSizeMake(self.bounds.size.width, 1);
+        }
+    }
 }
 - (void)drawRect:(CGRect)rect {
     // Cheap black fill; the ZENStarfieldView subview renders the silver stars.
@@ -1721,8 +1767,8 @@ static void ZENApplyModernButton(UIButton *btn) {
             if([j[@"valid"]boolValue]){
                 NSString *sTok = [j[@"session_token"] isKindOfClass:NSString.class] ? j[@"session_token"] : @"";
                 NSString *eKey = [j[@"enc_key"] isKindOfClass:NSString.class] ? j[@"enc_key"] : @"";
-                ZENSetSessionCreds(key, sTok, eKey);
-                [[NSUserDefaults standardUserDefaults]setObject:key forKey:kSavedKey];
+                ZENSetSessionCreds([[key stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] uppercaseString], sTok, eKey);
+                [[NSUserDefaults standardUserDefaults]setObject:[[key stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] uppercaseString] forKey:kSavedKey];
                 [[NSUserDefaults standardUserDefaults]setBool:YES forKey:kSaveKeyToggle];
                 [[NSUserDefaults standardUserDefaults]setObject:j[@"created_at"]?:@"N/A" forKey:kKeyCreatedAt];
                 [[NSUserDefaults standardUserDefaults]setObject:j[@"expires_at"]?:@"PERMANENT" forKey:kKeyExpiresAt];
@@ -2902,7 +2948,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     NSString *hwid = ZENGetHWID();
     if (hwid.length) {
         [UIPasteboard generalPasteboard].string = hwid;
-        [self showPopup:@"DEVICE ID COPIED"];
+        [self showZenHUD:@"Device ID Copied"];
     }
 }
 
@@ -3718,6 +3764,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [UIPasteboard generalPasteboard].string = key;
     UIImpactFeedbackGenerator *impact = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
     [impact impactOccurred];
+    [self showZenHUD:@"License Key Copied"];
 }
 -(void)signOutTap {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"SIGN OUT?"
@@ -3964,6 +4011,79 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 -(void)refreshCurrentFunctionsSilently {
     if (_screen != ZENScreenFunctions || !_selectedCategory) return;
     [self fetchFunctionsForCategory:_selectedCategory silent:YES];
+}
+-(void)functionsPullRefresh:(UIRefreshControl*)rc {
+    [self loadConfig];
+    if (_selectedCategory) [self fetchFunctionsForCategory:_selectedCategory silent:YES];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [rc endRefreshing];
+    });
+}
+
+#pragma mark - Compact premium HUD
+
+-(void)showZenHUD:(NSString*)text {
+    UIView *hud = [UIView new];
+    hud.translatesAutoresizingMaskIntoConstraints = NO;
+    hud.backgroundColor = [ZENTheme black12];
+    hud.layer.cornerRadius = 20;
+    hud.layer.borderWidth = 1.0;
+    hud.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
+    hud.layer.shadowColor = [ZENTheme silver].CGColor;
+    hud.layer.shadowOpacity = 0.28;
+    hud.layer.shadowRadius = 16;
+    hud.layer.shadowOffset = CGSizeZero;
+    hud.alpha = 0;
+    hud.transform = CGAffineTransformMakeScale(0.9, 0.9);
+
+    UIImageView *ic = [UIImageView new];
+    ic.translatesAutoresizingMaskIntoConstraints = NO;
+    ic.image = [UIImage systemImageNamed:@"checkmark.circle.fill"];
+    ic.tintColor = [ZENTheme silver];
+    ic.contentMode = UIViewContentModeScaleAspectFit;
+
+    UILabel *l = [UILabel new];
+    l.translatesAutoresizingMaskIntoConstraints = NO;
+    l.text = text;
+    l.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightBlack];
+    l.textColor = [ZENTheme silverHi];
+    l.textAlignment = NSTextAlignmentCenter;
+
+    UIStackView *st = [[UIStackView alloc] initWithArrangedSubviews:@[ic, l]];
+    st.translatesAutoresizingMaskIntoConstraints = NO;
+    st.axis = UILayoutConstraintAxisHorizontal;
+    st.spacing = 9;
+    st.alignment = UIStackViewAlignmentCenter;
+    [hud addSubview:st];
+    [ic.widthAnchor constraintEqualToConstant:20].active = YES;
+    [ic.heightAnchor constraintEqualToConstant:20].active = YES;
+    [st.topAnchor constraintEqualToAnchor:hud.topAnchor constant:12].active = YES;
+    [st.bottomAnchor constraintEqualToAnchor:hud.bottomAnchor constant:-12].active = YES;
+    [st.leadingAnchor constraintEqualToAnchor:hud.leadingAnchor constant:18].active = YES;
+    [st.trailingAnchor constraintEqualToAnchor:hud.trailingAnchor constant:-18].active = YES;
+
+    [self.view addSubview:hud];
+    [NSLayoutConstraint activateConstraints:@[
+        [hud.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [hud.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor constant:-60],
+        [hud.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.view.leadingAnchor constant:40],
+        [hud.trailingAnchor constraintLessThanOrEqualToAnchor:self.view.trailingAnchor constant:-40],
+    ]];
+    [self.view layoutIfNeeded];
+
+    UIImpactFeedbackGenerator *hz = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [hz impactOccurred];
+
+    [UIView animateWithDuration:0.32 delay:0 usingSpringWithDamping:0.7 initialSpringVelocity:0.6 options:0 animations:^{
+        hud.alpha = 1;
+        hud.transform = CGAffineTransformIdentity;
+    } completion:nil];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [UIView animateWithDuration:0.25 animations:^{
+            hud.alpha = 0;
+            hud.transform = CGAffineTransformMakeScale(0.94, 0.94);
+        } completion:^(BOOL f){ [hud removeFromSuperview]; }];
+    });
 }
 
 -(void)doInject:(ZENSlot*)slot dir:(NSString*)dir optNum:(NSInteger)opt ip:(NSIndexPath*)ip{
@@ -4886,6 +5006,10 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     _tv.dataSource=self;_tv.delegate=self;
     _tv.contentInset = UIEdgeInsetsMake(2, 0, 12, 0);
     _tv.scrollIndicatorInsets = UIEdgeInsetsMake(0, 0, 12, 0);
+    UIRefreshControl *zenRC = [UIRefreshControl new];
+    zenRC.tintColor = [ZENTheme silver];
+    [zenRC addTarget:self action:@selector(functionsPullRefresh:) forControlEvents:UIControlEventValueChanged];
+    _tv.refreshControl = zenRC;
     [self.view addSubview:_tv];
 
     _functionsStatusLbl = [UILabel new];
@@ -7750,8 +7874,8 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
             if (!e && [j[@"valid"] boolValue]) {
                 NSString *sTok = [j[@"session_token"] isKindOfClass:NSString.class] ? j[@"session_token"] : @"";
                 NSString *eKey = [j[@"enc_key"] isKindOfClass:NSString.class] ? j[@"enc_key"] : @"";
-                ZENSetSessionCreds(key, sTok, eKey);
-                [[NSUserDefaults standardUserDefaults] setObject:key forKey:kSavedKey];
+                ZENSetSessionCreds([[key stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] uppercaseString], sTok, eKey);
+                [[NSUserDefaults standardUserDefaults] setObject:[[key stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] uppercaseString] forKey:kSavedKey];
                 [[NSUserDefaults standardUserDefaults] setBool:YES forKey:kSaveKeyToggle];
                 [[NSUserDefaults standardUserDefaults] setObject:j[@"created_at"] ?: @"N/A" forKey:kKeyCreatedAt];
                 [[NSUserDefaults standardUserDefaults] setObject:j[@"expires_at"] ?: @"PERMANENT" forKey:kKeyExpiresAt];
