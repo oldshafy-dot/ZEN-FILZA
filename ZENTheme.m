@@ -40,7 +40,7 @@ static UIColor *ZENRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
 
 + (UIColor *)black00 { return gZenLightMode ? ZENRGB(255, 255, 255, 1) : ZENRGB(0, 0, 0, 1); }
 + (UIColor *)black05 { return gZenLightMode ? ZENRGB(238, 241, 247, 1) : ZENRGB(5, 6, 8, 1); }
-+ (UIColor *)black08 { return gZenLightMode ? ZENRGB(228, 233, 243, 1) : ZENRGB(8, 10, 16, 1); }
++ (UIColor *)black08 { return gZenLightMode ? [UIColor colorWithWhite:0 alpha:0.045] : [UIColor colorWithWhite:1.0 alpha:0.045]; }
 + (UIColor *)black12 { return gZenLightMode ? [UIColor colorWithWhite:0 alpha:0.035] : [UIColor colorWithWhite:1.0 alpha:0.035]; }
 
 #pragma mark Palette — silver
