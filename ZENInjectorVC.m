@@ -1870,7 +1870,7 @@ static void ZENApplyModernButton(UIButton *btn) {
     _orbitRing = [CAShapeLayer layer];
     _orbitRing.path = orbitPath.CGPath;
     _orbitRing.fillColor = UIColor.clearColor.CGColor;
-    _orbitRing.strokeColor = [ZENTheme silver colorWithAlphaComponent:0.85].CGColor;
+    _orbitRing.strokeColor = [[ZENTheme silver] colorWithAlphaComponent:0.85].CGColor;
     _orbitRing.lineWidth = 1.5;
     _orbitRing.lineCap = kCALineCapRound;
     _orbitRing.strokeStart = 0.06;
@@ -2188,7 +2188,7 @@ static void ZENApplyModernButton(UIButton *btn) {
     badge.backgroundColor = [ZENTheme black00];
     badge.layer.cornerRadius = 15;
     badge.layer.borderWidth = 1.0;
-    badge.layer.borderColor = [ZENTheme silver colorWithAlphaComponent:0.55].CGColor;
+    badge.layer.borderColor = [[ZENTheme silver] colorWithAlphaComponent:0.55].CGColor;
     [toast addSubview:badge];
 
     UIImageView *logo = [UIImageView new];
@@ -2202,7 +2202,7 @@ static void ZENApplyModernButton(UIButton *btn) {
     CAShapeLayer *ring = [CAShapeLayer layer];
     ring.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 36, 36)].CGPath;
     ring.fillColor = UIColor.clearColor.CGColor;
-    ring.strokeColor = [ZENTheme silver colorWithAlphaComponent:0.85].CGColor;
+    ring.strokeColor = [[ZENTheme silver] colorWithAlphaComponent:0.85].CGColor;
     ring.lineWidth = 1.4;
     ring.lineCap = kCALineCapRound;
     ring.strokeStart = 0.05;
