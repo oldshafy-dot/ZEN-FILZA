@@ -1118,7 +1118,7 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     _aimIcon = [UIImageView new];
     _aimIcon.translatesAutoresizingMaskIntoConstraints = NO;
     _aimIcon.contentMode = UIViewContentModeScaleAspectFit;
-    _aimIcon.image = [UIImage systemImageNamed:@"scope"];
+    _aimIcon.image = [UIImage systemImageNamed:@"sparkles"];
     [_numBadge addSubview:_aimIcon];
     _num.hidden = YES;
 
@@ -1228,7 +1228,7 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     _locked = s.locked;
     _busy = NO;
     _num.text = @"";
-    _aimIcon.image = [UIImage systemImageNamed:@"scope"];
+    _aimIcon.image = [UIImage systemImageNamed:@"sparkles"];
     _aimIcon.tintColor = s.locked ? [ZENTheme silverMute] : [ZENTheme silver];
     _num.hidden = YES;
     _numBadge.hidden = NO;
@@ -1246,7 +1246,7 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     if (iconURL.length > 0) {
         _customIcon.hidden = NO;
         _aimIcon.hidden = YES;
-        UIImage *scopeFallback = [UIImage systemImageNamed:@"scope"];
+        UIImage *scopeFallback = [UIImage systemImageNamed:@"sparkles"];
         ZENLoadIconIntoImageView(_customIcon, iconURL, scopeFallback, s.locked ? [ZENTheme silverMute] : [ZENTheme silver]);
     } else {
         _customIcon.hidden = YES;
@@ -6296,7 +6296,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     UIImageView *icon = [UIImageView new]; icon.translatesAutoresizingMaskIntoConstraints = NO;
     icon.contentMode = UIViewContentModeScaleAspectFit;
     icon.backgroundColor = [ZENTheme glassFillHi];
-    icon.layer.cornerRadius = 14; icon.layer.masksToBounds = YES;
+    icon.layer.cornerRadius = 9; icon.layer.masksToBounds = YES;
     icon.layer.borderWidth = 1.0; icon.layer.borderColor = [ZENTheme hairline].CGColor;
     NSString *gameIconURL = [g[@"icon"] isKindOfClass:NSString.class] ? g[@"icon"] : @"";
     ZENLoadIconIntoImageView(icon, gameIconURL, [UIImage systemImageNamed:@"gamecontroller.fill"], [ZENTheme silver]);
@@ -6661,7 +6661,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     }
     BOOL isMax = [self.selectedGameMode isEqualToString:@"FFMAX"];
     if (_gameModeLbl) {
-        _gameModeLbl.text = self.selectedGameMode.length ? (isMax ? @"FF MAX" : @"FF NORMAL") : @"NOT SELECTED";
+        _gameModeLbl.text = self.selectedGameMode.length ? (isMax ? @"FF MAX · READY" : @"FF NORMAL · READY") : @"NOT SELECTED";
         _gameModeLbl.textColor = self.selectedGameMode.length ? [ZENTheme success] : [ZENTheme silverMute];
     }
 }
@@ -6719,7 +6719,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 
     UILabel *welcomeSub = [UILabel new];
     welcomeSub.translatesAutoresizingMaskIntoConstraints = NO;
-    welcomeSub.text = [NSString stringWithFormat:@"%@ · Select your game to continue", pName];
+    welcomeSub.text = [NSString stringWithFormat:@"%@ · %@ SUBSCRIPTION", pName.length ? pName : @"ZEN USER", tierUp];
     welcomeSub.font = [ZENTheme bodyFont];
     welcomeSub.textColor = [ZENTheme silverMid];
     welcomeSub.adjustsFontSizeToFitWidth = YES;
@@ -6883,7 +6883,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [sv addSubview:content];
 
     UIView *hdr = [UIView new]; hdr.translatesAutoresizingMaskIntoConstraints = NO;
-    hdr.backgroundColor = [ZENTheme black00];
+    hdr.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.10];
     hdr.layer.cornerRadius = 22;
     hdr.layer.borderWidth = 0.8;
     hdr.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
@@ -6896,7 +6896,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     gIcon.tintColor = [ZENTheme silver];
     gIcon.contentMode = UIViewContentModeScaleAspectFit;
     gIcon.backgroundColor = [ZENTheme glassFillHi];
-    gIcon.layer.cornerRadius = 20; gIcon.layer.masksToBounds = YES;
+    gIcon.layer.cornerRadius = 9; gIcon.layer.masksToBounds = YES;
     gIcon.layer.borderWidth = 1.0; gIcon.layer.borderColor = [ZENTheme hairline].CGColor;
     [hdr addSubview:gIcon];
 
@@ -6920,8 +6920,8 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     _gameModeLbl.text = @"NOT SELECTED";
     _gameModeLbl.font = [UIFont monospacedSystemFontOfSize:9 weight:UIFontWeightBold];
     _gameModeLbl.textColor = [ZENTheme silverMute];
-    _gameModeLbl.backgroundColor = [ZENTheme glassFillHi];
-    _gameModeLbl.layer.cornerRadius = 10; _gameModeLbl.layer.masksToBounds = YES;
+    _gameModeLbl.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.055];
+    _gameModeLbl.layer.cornerRadius = 8; _gameModeLbl.layer.masksToBounds = YES;
     _gameModeLbl.textAlignment = NSTextAlignmentCenter;
     [hdr addSubview:_gameModeLbl];
 
