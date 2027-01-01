@@ -1774,12 +1774,19 @@ static void ZENAddModernBackground(UIView *view) {
             }];
 
         AVPlayerLayer *layer = (AVPlayerLayer *)video.layer;
+
+        // IMPORTANT: the player must be explicitly attached to the AVPlayerLayer.
+        // The AVQueuePlayer was running (audio was audible), but without this
+        // assignment the layer had no video source to render.
+        layer.player = video.zenPlayer;
+
         // Aspect-fill removes letterboxing; the slight scale gives extra crop so
         // top/bottom black bars in the source video do not remain visible.
         layer.videoGravity = AVLayerVideoGravityResizeAspectFill;
         layer.masksToBounds = YES;
         layer.contentsScale = UIScreen.mainScreen.scale;
         video.transform = CGAffineTransformMakeScale(1.08, 1.08);
+        [video setNeedsLayout];
         [video.zenPlayer play];
     }
 
