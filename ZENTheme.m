@@ -9,6 +9,7 @@
 #import <QuartzCore/QuartzCore.h>
 
 static NSString *const kZENMaterialMarker = @"zen.material.bg";
+static BOOL gZenLightMode = NO;
 
 #pragma mark - Color helpers
 
@@ -18,36 +19,53 @@ static UIColor *ZENRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
 
 @implementation ZENTheme
 
++ (void)initialize {
+    if (self == [ZENTheme class]) {
+        gZenLightMode = [[NSUserDefaults standardUserDefaults] boolForKey:@"zen_theme_light"];
+    }
+}
++ (BOOL)isLightMode { return gZenLightMode; }
++ (void)setLightMode:(BOOL)light { gZenLightMode = light; }
+
++ (UIColor *)onAccent {
+    return gZenLightMode ? ZENRGB(255, 255, 255, 1) : ZENRGB(5, 6, 8, 1);
+}
++ (UIColor *)onSilverButton { return ZENRGB(8, 10, 18, 1); }
++ (UIBlurEffectStyle)materialBlurStyle {
+    return gZenLightMode ? UIBlurEffectStyleSystemUltraThinMaterialLight
+                         : UIBlurEffectStyleSystemUltraThinMaterialDark;
+}
+
 #pragma mark Palette — blacks
 
-+ (UIColor *)black00 { return ZENRGB(0, 0, 0, 1); }
-+ (UIColor *)black05 { return ZENRGB(5, 6, 8, 1); }
-+ (UIColor *)black08 { return ZENRGB(8, 10, 16, 1); }
-+ (UIColor *)black12 { return ZENRGB(13, 16, 25, 1); }
++ (UIColor *)black00 { return gZenLightMode ? ZENRGB(255, 255, 255, 1) : ZENRGB(0, 0, 0, 1); }
++ (UIColor *)black05 { return gZenLightMode ? ZENRGB(238, 241, 247, 1) : ZENRGB(5, 6, 8, 1); }
++ (UIColor *)black08 { return gZenLightMode ? ZENRGB(228, 233, 243, 1) : ZENRGB(8, 10, 16, 1); }
++ (UIColor *)black12 { return gZenLightMode ? ZENRGB(255, 255, 255, 1) : ZENRGB(13, 16, 25, 1); }
 
 #pragma mark Palette — silver
 
-+ (UIColor *)silverHi   { return ZENRGB(244, 247, 255, 1); }
-+ (UIColor *)silver     { return ZENRGB(215, 222, 239, 1); }
-+ (UIColor *)silverMid  { return ZENRGB(174, 185, 210, 1); }
-+ (UIColor *)silverMute { return ZENRGB(140, 152, 181, 1); }
++ (UIColor *)silverHi   { return gZenLightMode ? ZENRGB(11, 15, 30, 1)  : ZENRGB(244, 247, 255, 1); }
++ (UIColor *)silver     { return gZenLightMode ? ZENRGB(46, 55, 87, 1)  : ZENRGB(215, 222, 239, 1); }
++ (UIColor *)silverMid  { return gZenLightMode ? ZENRGB(70, 80, 111, 1) : ZENRGB(174, 185, 210, 1); }
++ (UIColor *)silverMute { return gZenLightMode ? ZENRGB(106, 116, 148, 1) : ZENRGB(140, 152, 181, 1); }
 + (UIColor *)silverDim  { return [[self silver] colorWithAlphaComponent:0.14]; }
 
 #pragma mark Palette — lines / fills
 
-+ (UIColor *)hairline       { return [UIColor colorWithWhite:1.0 alpha:0.12]; }
-+ (UIColor *)hairlineSoft   { return [UIColor colorWithWhite:1.0 alpha:0.07]; }
-+ (UIColor *)hairlineStrong { return [UIColor colorWithWhite:1.0 alpha:0.20]; }
-+ (UIColor *)glassFill      { return [UIColor colorWithWhite:1.0 alpha:0.055]; }
-+ (UIColor *)glassFillHi    { return [UIColor colorWithWhite:1.0 alpha:0.10]; }
++ (UIColor *)hairline       { return gZenLightMode ? [UIColor colorWithWhite:0 alpha:0.10] : [UIColor colorWithWhite:1.0 alpha:0.12]; }
++ (UIColor *)hairlineSoft   { return gZenLightMode ? [UIColor colorWithWhite:0 alpha:0.06] : [UIColor colorWithWhite:1.0 alpha:0.07]; }
++ (UIColor *)hairlineStrong { return gZenLightMode ? [UIColor colorWithWhite:0 alpha:0.18] : [UIColor colorWithWhite:1.0 alpha:0.20]; }
++ (UIColor *)glassFill      { return gZenLightMode ? [UIColor colorWithWhite:0 alpha:0.045] : [UIColor colorWithWhite:1.0 alpha:0.055]; }
++ (UIColor *)glassFillHi    { return gZenLightMode ? [UIColor colorWithWhite:0 alpha:0.08]  : [UIColor colorWithWhite:1.0 alpha:0.10]; }
 
 #pragma mark Palette — semantics
 
-+ (UIColor *)danger    { return ZENRGB(255, 84, 96, 1); }
++ (UIColor *)danger    { return gZenLightMode ? ZENRGB(214, 59, 77, 1)  : ZENRGB(255, 84, 96, 1); }
 + (UIColor *)dangerDim { return [[self danger] colorWithAlphaComponent:0.14]; }
-+ (UIColor *)success   { return ZENRGB(74, 222, 148, 1); }
++ (UIColor *)success   { return gZenLightMode ? ZENRGB(24, 150, 102, 1) : ZENRGB(74, 222, 148, 1); }
 + (UIColor *)successDim{ return [[self success] colorWithAlphaComponent:0.14]; }
-+ (UIColor *)warning   { return ZENRGB(255, 199, 102, 1); }
++ (UIColor *)warning   { return gZenLightMode ? ZENRGB(190, 124, 20, 1) : ZENRGB(255, 199, 102, 1); }
 
 #pragma mark Typography
 
@@ -128,10 +146,10 @@ static UIColor *ZENRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
     button.layer.masksToBounds = NO;
     [button setBackgroundImage:[self zen_silverImageWithRadius:radius highlighted:NO] forState:UIControlStateNormal];
     [button setBackgroundImage:[self zen_silverImageWithRadius:radius highlighted:YES] forState:UIControlStateHighlighted];
-    [button setTitleColor:[self black05] forState:UIControlStateNormal];
-    [button setTitleColor:[self black05] forState:UIControlStateHighlighted];
+    [button setTitleColor:[self onSilverButton] forState:UIControlStateNormal];
+    [button setTitleColor:[self onSilverButton] forState:UIControlStateHighlighted];
     [button setTitleColor:[self silverMute] forState:UIControlStateDisabled];
-    button.tintColor = [self black05];
+    button.tintColor = [self onSilverButton];
     button.titleLabel.shadowColor = UIColor.clearColor;
     button.layer.borderWidth = 0;
     // soft white/silver glow
@@ -167,7 +185,7 @@ static UIColor *ZENRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
 
 + (void)styleTextField:(UITextField *)field radius:(CGFloat)radius {
     if (!field) return;
-    field.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.05];
+    field.backgroundColor = [self glassFill];
     field.textColor = [self silverHi];
     field.font = [self monoBoldFont:13.5];
     field.keyboardAppearance = UIKeyboardAppearanceDark;
@@ -224,7 +242,7 @@ static UIColor *ZENRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
         NSFontAttributeName: [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold]
     } forState:UIControlStateNormal];
     [seg setTitleTextAttributes:@{
-        NSForegroundColorAttributeName: [self black05],
+        NSForegroundColorAttributeName: [self onAccent],
         NSFontAttributeName: [UIFont systemFontOfSize:12 weight:UIFontWeightBold]
     } forState:UIControlStateSelected];
 }
@@ -299,7 +317,7 @@ static UIColor *ZENRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
     view.layer.borderColor = [self hairline].CGColor;
 
     UIVisualEffectView *ev = [[UIVisualEffectView alloc]
-        initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
+        initWithEffect:[UIBlurEffect effectWithStyle:[self materialBlurStyle]]];
     ev.accessibilityIdentifier = kZENMaterialMarker;
     ev.userInteractionEnabled = NO;
     ev.frame = view.bounds;
@@ -309,7 +327,7 @@ static UIColor *ZENRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
 
     UIView *tint = [[UIView alloc] initWithFrame:ev.contentView.bounds];
     tint.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    tint.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.05];
+    tint.backgroundColor = gZenLightMode ? [UIColor colorWithWhite:0 alpha:0.04] : [UIColor colorWithWhite:1.0 alpha:0.05];
     tint.userInteractionEnabled = NO;
     [ev.contentView addSubview:tint];
 
@@ -376,7 +394,7 @@ static UIColor *ZENRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
     seg.selectedSegmentTintColor = [self silver];
     [seg setTitleTextAttributes:@{NSForegroundColorAttributeName: [self silverMid]}
                        forState:UIControlStateNormal];
-    [seg setTitleTextAttributes:@{NSForegroundColorAttributeName: [self black05]}
+    [seg setTitleTextAttributes:@{NSForegroundColorAttributeName: [self onAccent]}
                        forState:UIControlStateSelected];
 
     [UITableView appearance].backgroundColor = UIColor.clearColor;
@@ -514,7 +532,7 @@ static void ZENStarRadialGlow(CGContextRef c, CGFloat x, CGFloat y, CGFloat r, C
 }
 
 - (instancetype)initWithRadius:(CGFloat)radius {
-    return [self initWithRadius:radius style:UIBlurEffectStyleSystemUltraThinMaterialDark];
+    return [self initWithRadius:radius style:[ZENTheme materialBlurStyle]];
 }
 
 - (instancetype)initWithRadius:(CGFloat)radius style:(UIBlurEffectStyle)style {
@@ -534,7 +552,7 @@ static void ZENStarRadialGlow(CGContextRef c, CGFloat x, CGFloat y, CGFloat r, C
         _tint = [[UIView alloc] init];
         _tint.translatesAutoresizingMaskIntoConstraints = NO;
         _tint.userInteractionEnabled = NO;
-        _tint.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.05];
+        _tint.backgroundColor = gZenLightMode ? [UIColor colorWithWhite:0 alpha:0.04] : [UIColor colorWithWhite:1.0 alpha:0.05];
         [_effectView.contentView addSubview:_tint];
 
         _sheen = [CAGradientLayer layer];

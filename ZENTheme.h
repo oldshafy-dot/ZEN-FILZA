@@ -50,6 +50,16 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface ZENTheme : NSObject
 
+#pragma mark Theme mode (Dark default / Light silver-glass)
++ (BOOL)isLightMode;
++ (void)setLightMode:(BOOL)light;
+/// Content color on top of a solid silver accent fill (flips with mode).
++ (UIColor *)onAccent;
+/// Content color on the always-light silver gradient buttons (always dark ink).
++ (UIColor *)onSilverButton;
+/// Blur style matching the current theme mode.
++ (UIBlurEffectStyle)materialBlurStyle;
+
 #pragma mark Palette — blacks
 + (UIColor *)black00;   // #000000
 + (UIColor *)black05;   // #050608  app background

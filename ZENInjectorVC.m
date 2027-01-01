@@ -14,6 +14,7 @@
 #import <AudioToolbox/AudioToolbox.h>
 #import <QuartzCore/QuartzCore.h>
 #import <ImageIO/ImageIO.h>
+#import <PhotosUI/PhotosUI.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <dlfcn.h>
@@ -764,6 +765,7 @@ static BOOL ZENExtractZipFile(NSString *zipPath, NSString *destDir) {
 
 @interface ZENSlot : NSObject
 @property NSInteger slotId;
+@property NSString *v2Id;
 @property NSString *name,*desc,*fileUrl,*fileName,*imageUrl,*soundUrl,*tier;
 @property NSString *ffthPath,*ffmaxPath,*subPath,*directPath;
 @property BOOL locked;
@@ -1760,7 +1762,7 @@ static const NSInteger ZENScreenFunctions = 2;
 static const NSInteger ZENScreenAccount   = 3;
 static const NSInteger ZENScreenSettings  = 4;
 
-@interface ZENMainVC : UIViewController<UITableViewDataSource,UITableViewDelegate>
+@interface ZENMainVC : UIViewController<UITableViewDataSource,UITableViewDelegate,PHPickerViewControllerDelegate>
 @property (nonatomic, strong) NSString *selectedGameMode;
 @property (nonatomic, copy) NSString *lastTargetError;
 @end
@@ -1796,6 +1798,20 @@ static const NSInteger ZENScreenSettings  = 4;
     UILabel *_gameNameLbl, *_gameDescLbl, *_gameModeLbl;
     NSArray<NSDictionary*> *_v2Games, *_v2Categories;
     NSString *_currentGameSlug;
+
+    // ── Phase 4: v2 online functions + sub-page navigation ──
+    NSArray<ZENSlot*> *_v2Slots;          // bridged functions for the open category
+    BOOL _usingV2Functions;
+    BOOL _functionsLoading;
+    NSDictionary *_selectedCategory;
+    UILabel *_functionsStatusLbl;
+    UIView *_drillBar;
+    NSLayoutConstraint *_drillH;
+    UIView *_detailView, *_detailHost;
+    UILabel *_detailTitle;
+    UIButton *_detailBack;
+    NSString *_profileName;
+    NSString *_profileAvatarPath;
 }
 -(NSMutableSet<NSString*> *)activeSlotKeys {
     if (!_activeSlotKeys) _activeSlotKeys = [NSMutableSet set];
@@ -1815,6 +1831,9 @@ static const NSInteger ZENScreenSettings  = 4;
 -(void)dealloc{[_clockTimer invalidate];_clockTimer=nil;}
 -(UIStatusBarStyle)preferredStatusBarStyle{return UIStatusBarStyleLightContent;}
 -(NSArray<ZENSlot*>*)currentSlots{
+    // Phase 4: when a backend category is opened we show its live v2 functions,
+    // already scoped to the selected game/category and bridged into ZENSlot.
+    if (_usingV2Functions && _v2Slots) return _v2Slots;
     if(!_cfg || _tab==4)return @[];
     NSArray<ZENSlot*>*raw = nil;
     if (_tab == 0) raw = _cfg.opt1;
@@ -2549,6 +2568,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
                     // without requiring an app restart.
                     [s->_tv reloadData];
                     [s->_tv layoutIfNeeded];
+                    [s refreshCurrentFunctionsSilently];
                 }
             }];
         }
@@ -2846,8 +2866,8 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         // Primary silver action
         btn.backgroundColor = [ZENTheme silver];
         btn.layer.borderColor = [ZENTheme silverHi].CGColor;
-        iv.tintColor = [ZENTheme black05];
-        tl.textColor = [ZENTheme black05];
+        iv.tintColor = [ZENTheme onAccent];
+        tl.textColor = [ZENTheme onAccent];
     } else if (style == 2) {
         // Destructive outline
         btn.backgroundColor = [ZENTheme dangerDim];
@@ -2864,6 +2884,229 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     return btn;
 }
 
+// ── Profile persistence (name + avatar are local-only; no fake backend) ──
+-(NSString*)zenProfileName {
+    NSString *n = [[NSUserDefaults standardUserDefaults] stringForKey:@"zen_profile_name"];
+    return n.length ? n : @"Shafay";
+}
+-(NSString*)zenProfileAvatarPath {
+    return [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject
+            stringByAppendingPathComponent:@"zen_avatar.jpg"];
+}
+-(UIImage*)zenProfileAvatarImage {
+    NSString *p = [self zenProfileAvatarPath];
+    UIImage *img = [UIImage imageWithContentsOfFile:p];
+    return img;
+}
+-(void)copyDeviceIDTap {
+    NSString *hwid = ZENGetHWID();
+    if (hwid.length) {
+        [UIPasteboard generalPasteboard].string = hwid;
+        [self showPopup:@"DEVICE ID COPIED"];
+    }
+}
+
+#pragma mark - Detail page navigation
+
+-(void)pushDetail:(UIView*)page title:(NSString*)title {
+    for (UIView *v in [_detailHost.subviews copy]) [v removeFromSuperview];
+    page.translatesAutoresizingMaskIntoConstraints = NO;
+    [_detailHost addSubview:page];
+    [NSLayoutConstraint activateConstraints:@[
+        [page.topAnchor constraintEqualToAnchor:_detailHost.topAnchor],
+        [page.bottomAnchor constraintEqualToAnchor:_detailHost.bottomAnchor],
+        [page.leadingAnchor constraintEqualToAnchor:_detailHost.leadingAnchor],
+        [page.trailingAnchor constraintEqualToAnchor:_detailHost.trailingAnchor],
+    ]];
+    _detailTitle.text = title ?: @"";
+    _detailView.hidden = NO;
+    _detailView.alpha = 0;
+    [self.view bringSubviewToFront:_detailView];
+    [UIView animateWithDuration:0.24 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
+        self->_detailView.alpha = 1;
+    } completion:nil];
+}
+-(void)closeDetail {
+    [UIView animateWithDuration:0.18 animations:^{ self->_detailView.alpha = 0; }
+                     completion:^(BOOL f){
+        self->_detailView.hidden = YES;
+        self->_detailView.alpha = 1;
+    }];
+}
+
+#pragma mark - Themed confirmation dialog
+
+-(void)zenConfirmTitle:(NSString*)title message:(NSString*)message confirm:(NSString*)confirm
+                danger:(BOOL)danger onConfirm:(void(^)(void))block {
+    UIView *bg = [[UIView alloc] initWithFrame:self.view.bounds];
+    bg.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    bg.backgroundColor = [UIColor colorWithWhite:0 alpha:0.72];
+    bg.alpha = 0;
+
+    UIView *card = [UIView new];
+    card.translatesAutoresizingMaskIntoConstraints = NO;
+    card.backgroundColor = [ZENTheme black12];
+    card.layer.cornerRadius = 22;
+    card.layer.borderWidth = 1.2;
+    card.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
+    [bg addSubview:card];
+
+    UILabel *t = [UILabel new]; t.translatesAutoresizingMaskIntoConstraints = NO;
+    t.text = title; t.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBlack];
+    t.textColor = [ZENTheme silverHi]; t.textAlignment = NSTextAlignmentCenter;
+    t.numberOfLines = 0;
+    [card addSubview:t];
+
+    UILabel *m = [UILabel new]; m.translatesAutoresizingMaskIntoConstraints = NO;
+    m.text = message; m.font = [ZENTheme bodyFont]; m.textColor = [ZENTheme silverMid];
+    m.textAlignment = NSTextAlignmentCenter; m.numberOfLines = 0;
+    [card addSubview:m];
+
+    UIButton *cancel = [UIButton buttonWithType:UIButtonTypeCustom];
+    cancel.translatesAutoresizingMaskIntoConstraints = NO;
+    [cancel setTitle:@"CANCEL" forState:0];
+    cancel.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightBlack];
+    [cancel setTitleColor:[ZENTheme silverHi] forState:0];
+    cancel.backgroundColor = [ZENTheme glassFillHi];
+    cancel.layer.cornerRadius = 14;
+    cancel.layer.borderWidth = 1; cancel.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
+    [card addSubview:cancel];
+
+    UIButton *ok = [UIButton buttonWithType:UIButtonTypeCustom];
+    ok.translatesAutoresizingMaskIntoConstraints = NO;
+    [ok setTitle:confirm forState:0];
+    ok.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightBlack];
+    ok.layer.cornerRadius = 14;
+    if (danger) {
+        [ok setTitleColor:[ZENTheme danger] forState:0];
+        ok.backgroundColor = [ZENTheme dangerDim];
+        ok.layer.borderWidth = 1; ok.layer.borderColor = [[ZENTheme danger] colorWithAlphaComponent:0.6].CGColor;
+    } else {
+        [ok setTitleColor:[ZENTheme onAccent] forState:0];
+        ok.backgroundColor = [ZENTheme silver];
+    }
+    [card addSubview:ok];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [card.centerXAnchor constraintEqualToAnchor:bg.centerXAnchor],
+        [card.centerYAnchor constraintEqualToAnchor:bg.centerYAnchor],
+        [card.widthAnchor constraintEqualToConstant:310],
+        [t.topAnchor constraintEqualToAnchor:card.topAnchor constant:20],
+        [t.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:18],
+        [t.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-18],
+        [m.topAnchor constraintEqualToAnchor:t.bottomAnchor constant:10],
+        [m.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:20],
+        [m.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-20],
+        [cancel.topAnchor constraintEqualToAnchor:m.bottomAnchor constant:20],
+        [cancel.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16],
+        [cancel.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-16],
+        [cancel.heightAnchor constraintEqualToConstant:48],
+        [ok.topAnchor constraintEqualToAnchor:cancel.topAnchor],
+        [ok.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16],
+        [ok.bottomAnchor constraintEqualToAnchor:cancel.bottomAnchor],
+        [ok.heightAnchor constraintEqualToConstant:48],
+        [ok.leadingAnchor constraintEqualToAnchor:cancel.trailingAnchor constant:12],
+        [cancel.widthAnchor constraintEqualToAnchor:ok.widthAnchor],
+    ]];
+
+    [self.view addSubview:bg];
+    [UIView animateWithDuration:0.22 animations:^{ bg.alpha = 1; }];
+
+    __weak UIView *wbg = bg;
+    [cancel addTarget:self action:@selector(zenDismissConfirm:) forControlEvents:UIControlEventTouchUpInside];
+    objc_setAssociatedObject(cancel, "zen_bg", bg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [ok addTarget:self action:@selector(zenConfirmOK:) forControlEvents:UIControlEventTouchUpInside];
+    objc_setAssociatedObject(ok, "zen_bg", bg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(ok, "zen_block", block, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    (void)wbg;
+}
+-(void)zenDismissConfirm:(UIButton*)sender {
+    UIView *bg = objc_getAssociatedObject(sender, "zen_bg");
+    [UIView animateWithDuration:0.18 animations:^{ bg.alpha = 0; } completion:^(BOOL f){ [bg removeFromSuperview]; }];
+}
+-(void)zenConfirmOK:(UIButton*)sender {
+    UIView *bg = objc_getAssociatedObject(sender, "zen_bg");
+    void(^block)(void) = (void(^)(void))objc_getAssociatedObject(sender, "zen_block");
+    [UIView animateWithDuration:0.18 animations:^{ bg.alpha = 0; } completion:^(BOOL f){
+        [bg removeFromSuperview];
+        if (block) block();
+    }];
+}
+-(void)zenSignOutConfirm {
+    [self zenConfirmTitle:@"SIGN OUT?"
+                  message:@"This signs out and removes the saved key from this device."
+                  confirm:@"SIGN OUT" danger:YES onConfirm:^{
+        [self logoutTap];
+    }];
+}
+-(void)zenResetKeyConfirm {
+    [self zenConfirmTitle:@"RESET MY KEY?"
+                  message:@"This clears the device / HWID binding so the key can be activated on this device again. Your key stays valid."
+                  confirm:@"RESET KEY" danger:YES onConfirm:^{
+        [self performResetKey];
+    }];
+}
+
+#pragma mark - Account navigation cards
+
+-(UIButton*)zenAccountCardWithIcon:(NSString*)icon title:(NSString*)title subtitle:(NSString*)subtitle tag:(NSInteger)tag {
+    UIButton *card = [UIButton buttonWithType:UIButtonTypeCustom];
+    card.translatesAutoresizingMaskIntoConstraints = NO;
+    card.backgroundColor = [ZENTheme black12];
+    card.layer.cornerRadius = 18;
+    card.layer.borderWidth = 1.0;
+    card.layer.borderColor = [ZENTheme hairline].CGColor;
+    card.tag = tag;
+    [card addTarget:self action:@selector(accountNavTap:) forControlEvents:UIControlEventTouchUpInside];
+
+    UIImageView *ic = [UIImageView new];
+    ic.translatesAutoresizingMaskIntoConstraints = NO;
+    ic.tag = 7780;
+    ic.image = [UIImage systemImageNamed:icon];
+    ic.tintColor = [ZENTheme silver];
+    ic.contentMode = UIViewContentModeScaleAspectFit;
+    ic.backgroundColor = [ZENTheme glassFillHi];
+    ic.layer.cornerRadius = 13;
+    [card addSubview:ic];
+
+    UILabel *tl = [UILabel new]; tl.translatesAutoresizingMaskIntoConstraints = NO;
+    tl.text = title; tl.font = [ZENTheme cardTitleFont]; tl.textColor = [ZENTheme silverHi];
+    [card addSubview:tl];
+
+    UILabel *sl = [UILabel new]; sl.translatesAutoresizingMaskIntoConstraints = NO;
+    sl.text = subtitle; sl.font = [ZENTheme captionFont]; sl.textColor = [ZENTheme silverMute];
+    sl.numberOfLines = 1; sl.adjustsFontSizeToFitWidth = YES; sl.minimumScaleFactor = 0.75;
+    [card addSubview:sl];
+
+    UIImageView *ch = [UIImageView new]; ch.translatesAutoresizingMaskIntoConstraints = NO;
+    ch.image = [UIImage systemImageNamed:@"chevron.right"]; ch.tintColor = [ZENTheme silverMute];
+    ch.contentMode = UIViewContentModeScaleAspectFit;
+    [card addSubview:ch];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [ic.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
+        [ic.centerYAnchor constraintEqualToAnchor:card.centerYAnchor],
+        [ic.widthAnchor constraintEqualToConstant:44], [ic.heightAnchor constraintEqualToConstant:44],
+        [tl.leadingAnchor constraintEqualToAnchor:ic.trailingAnchor constant:13],
+        [tl.topAnchor constraintEqualToAnchor:card.topAnchor constant:16],
+        [tl.trailingAnchor constraintLessThanOrEqualToAnchor:ch.leadingAnchor constant:-8],
+        [sl.leadingAnchor constraintEqualToAnchor:tl.leadingAnchor],
+        [sl.topAnchor constraintEqualToAnchor:tl.bottomAnchor constant:3],
+        [sl.trailingAnchor constraintLessThanOrEqualToAnchor:ch.leadingAnchor constant:-8],
+        [ch.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16],
+        [ch.centerYAnchor constraintEqualToAnchor:card.centerYAnchor],
+        [ch.widthAnchor constraintEqualToConstant:15], [ch.heightAnchor constraintEqualToConstant:15],
+        [card.heightAnchor constraintEqualToConstant:74],
+    ]];
+    return card;
+}
+
+-(void)accountNavTap:(UIButton*)b {
+    if (b.tag == 0) [self pushDetail:[self buildProfilePage] title:@"Profile"];
+    else if (b.tag == 1) [self pushDetail:[self buildLicensePage] title:@"License"];
+    else [self pushDetail:[self buildDevicePage] title:@"Device"];
+}
+
 -(UIView*)buildAccountView {
     UIScrollView *sv = [UIScrollView new];
     sv.translatesAutoresizingMaskIntoConstraints = NO;
@@ -2874,131 +3117,60 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     content.translatesAutoresizingMaskIntoConstraints = NO;
     [sv addSubview:content];
 
-    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
-    NSString *savedKey = [ud stringForKey:kSavedKey] ?: @"—";
-    NSString *expiresAt = [ud stringForKey:kKeyExpiresAt] ?: @"PERMANENT";
-    NSString *createdAt = [ud stringForKey:kKeyCreatedAt] ?: @"—";
-    NSString *tierRaw = [ud stringForKey:kKeyTier] ?: @"premium";
-    NSString *tierUp = tierRaw.uppercaseString;
-    NSString *hwid = ZENGetHWID();
-    NSString *hwShort = hwid.length > 12 ? [[hwid substringToIndex:12] uppercaseString] : hwid.uppercaseString;
-    NSString *model = [UIDevice currentDevice].model;
-    NSString *osVer = [UIDevice currentDevice].systemVersion;
-    NSString *appName = _cfg.appName.length ? _cfg.appName : @"ZEN";
+    UILabel *big = [UILabel new]; big.translatesAutoresizingMaskIntoConstraints = NO;
+    big.text = @"Account"; big.font = [UIFont systemFontOfSize:30 weight:UIFontWeightHeavy];
+    big.textColor = [ZENTheme silverHi];
+    [content addSubview:big];
 
-    // ── PROFILE ────────────────────────────────────────────────────
-    UILabel *secP = [self zenSectionLabel:@"PROFILE"];
-    [content addSubview:secP];
+    UILabel *sub = [UILabel new]; sub.translatesAutoresizingMaskIntoConstraints = NO;
+    sub.text = @"Profile · License · Device"; sub.font = [ZENTheme bodyFont]; sub.textColor = [ZENTheme silverMute];
+    [content addSubview:sub];
 
-    UIView *prof = ZENGlassView(20);
-    prof.translatesAutoresizingMaskIntoConstraints = NO;
-    prof.backgroundColor = [ZENTheme black12];
-    [content addSubview:prof];
+    NSString *key = [[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey] ?: @"";
+    NSString *tier = ([[[NSUserDefaults standardUserDefaults] stringForKey:kKeyTier] ?: @"premium"] uppercaseString);
+    NSString *maskedKey = key.length > 10 ? [NSString stringWithFormat:@"%@…%@", [key substringToIndex:6], [key substringFromIndex:key.length-4]] : (key.length ? key : @"No key");
+    NSString *exp = [[NSUserDefaults standardUserDefaults] stringForKey:kKeyExpiresAt] ?: @"PERMANENT";
 
-    UIImageView *avatar = [UIImageView new];
-    avatar.translatesAutoresizingMaskIntoConstraints = NO;
-    avatar.image = ZENLogoImage();
-    avatar.contentMode = UIViewContentModeScaleAspectFill;
-    avatar.layer.cornerRadius = 30; avatar.layer.masksToBounds = YES;
-    avatar.layer.borderWidth = 1.4; avatar.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
-    [prof addSubview:avatar];
-
-    UILabel *pName = [UILabel new];
-    pName.translatesAutoresizingMaskIntoConstraints = NO;
-    pName.text = appName;
-    pName.font = [UIFont systemFontOfSize:20 weight:UIFontWeightBlack];
-    pName.textColor = [ZENTheme silverHi];
-    pName.adjustsFontSizeToFitWidth = YES; pName.minimumScaleFactor = 0.7;
-    [prof addSubview:pName];
-
-    UILabel *pSub = [UILabel new];
-    pSub.translatesAutoresizingMaskIntoConstraints = NO;
-    pSub.text = [NSString stringWithFormat:@"ID · %@…", hwShort];
-    pSub.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightBold];
-    pSub.textColor = [ZENTheme silverMute];
-    pSub.adjustsFontSizeToFitWidth = YES; pSub.minimumScaleFactor = 0.7;
-    [prof addSubview:pSub];
-
-    UIView *tierPill = [UIView new];
-    tierPill.translatesAutoresizingMaskIntoConstraints = NO;
-    tierPill.backgroundColor = [ZENTheme glassFillHi];
-    tierPill.layer.cornerRadius = 11;
-    tierPill.layer.borderWidth = 0.9;
-    tierPill.layer.borderColor = [[ZENTheme silver] colorWithAlphaComponent:0.55].CGColor;
-    [prof addSubview:tierPill];
-
-    UILabel *tierL = [UILabel new];
-    tierL.translatesAutoresizingMaskIntoConstraints = NO;
-    tierL.text = tierUp;
-    tierL.font = [UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightBold];
-    tierL.textColor = [ZENTheme silverHi];
-    [tierPill addSubview:tierL];
-
-    BOOL isDevSupported = NO;
-    NSString *supSub = @"Device / OS not supported";
-    if (FFWorseQuerySupported()) {
-        BOOL wqReady = FFWorseQueryPrepare();
-        isDevSupported = wqReady || FFWorseQueryHasSandboxAccess() || FFKernelExploitHasSandboxAccess();
-        if (isDevSupported) {
-            supSub = @"Ready to use functions";
-        } else {
-            NSString *reason = FFWorseQueryFailureReason();
-            supSub = reason.length ? reason : FFWorseQueryStatusText();
-        }
-    } else {
-        NSOperatingSystemVersion ov = NSProcessInfo.processInfo.operatingSystemVersion;
-        if (ov.majorVersion == 15 || (ov.majorVersion == 16 && (ov.minorVersion < 7 || (ov.minorVersion == 7 && ov.patchVersion <= 16)))) {
-            isDevSupported = YES;
-            supSub = @"Ready (blobswap / kexploit)";
+    UIButton *pCard = [self zenAccountCardWithIcon:@"person.crop.circle.fill" title:@"Profile"
+                                          subtitle:[NSString stringWithFormat:@"%@ · %@", [self zenProfileName], tier] tag:0];
+    UIImage *avImg0 = [self zenProfileAvatarImage];
+    UIImageView *pIcon = (UIImageView*)[pCard viewWithTag:7780];
+    if ([pIcon isKindOfClass:UIImageView.class]) {
+        pIcon.tag = 7781;
+        if (avImg0) {
+            pIcon.image = avImg0;
+            pIcon.contentMode = UIViewContentModeScaleAspectFill;
+            pIcon.clipsToBounds = YES;
         }
     }
-    UIView *supRow = [self createAccountRowWithIcon:(isDevSupported ? @"checkmark.shield.fill" : @"exclamationmark.shield.fill")
-                                               title:@"Device Status"
-                                            subtitle:supSub
-                                          rightBadge:(isDevSupported ? @"Ready" : @"Unsupported")
-                                        isBadgeGreen:isDevSupported];
-    [prof addSubview:supRow];
+    for (UIView *v in pCard.subviews) {
+        if ([v isKindOfClass:UILabel.class]) { v.tag = 7782; break; }
+    }
+    [content addSubview:pCard];
 
-    UIView *profDiv = [UIView new];
-    profDiv.translatesAutoresizingMaskIntoConstraints = NO;
-    profDiv.backgroundColor = [ZENTheme hairlineSoft];
-    [prof addSubview:profDiv];
+    UIButton *lCard = [self zenAccountCardWithIcon:@"key.fill" title:@"License"
+                                          subtitle:[NSString stringWithFormat:@"%@ · %@", tier, exp] tag:1];
+    [content addSubview:lCard];
 
-    // ── LICENSE ────────────────────────────────────────────────────
-    UILabel *secL = [self zenSectionLabel:@"LICENSE"];
-    [content addSubview:secL];
+    NSString *devSub = [NSString stringWithFormat:@"%@ · iOS %@", [UIDevice currentDevice].model, [UIDevice currentDevice].systemVersion];
+    UIButton *dCard = [self zenAccountCardWithIcon:@"iphone" title:@"Device" subtitle:devSub tag:2];
+    [content addSubview:dCard];
 
-    UIView *lic = ZENGlassView(18);
-    lic.translatesAutoresizingMaskIntoConstraints = NO;
-    lic.backgroundColor = [ZENTheme black12];
-    [content addSubview:lic];
-
-    UIView *rKey = [self createAccountRowWithIcon:@"key.fill" title:@"License Key" rightValue:savedKey];
-    rKey.userInteractionEnabled = YES;
-    [rKey addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(copyLicenseKeyTap:)]];
-    UIView *rPlan  = [self createAccountRowWithIcon:@"crown.fill" title:@"Plan" rightValue:tierUp];
-    UIView *rValid = [self createAccountRowWithIcon:@"calendar" title:@"Valid Until" rightValue:expiresAt];
-    UIView *rSince = [self createAccountRowWithIcon:@"clock.arrow.circlepath" title:@"Activated" rightValue:createdAt];
-    UIView *rDev   = [self createAccountRowWithIcon:@"iphone" title:@"Device" rightValue:[NSString stringWithFormat:@"%@ · iOS %@", model, osVer]];
-    UIView *rHwid  = [self createAccountRowWithIcon:@"cpu" title:@"HWID" rightValue:[NSString stringWithFormat:@"%@…", hwShort]];
-    NSArray *licRows = @[rKey, rPlan, rValid, rSince, rDev, rHwid];
-    for (UIView *r in licRows) [lic addSubview:r];
-
-    // ── ACTIONS ────────────────────────────────────────────────────
-    UILabel *secA = [self zenSectionLabel:@"ACTIONS"];
-    [content addSubview:secA];
-
-    UIButton *resetBtn = [self zenActionButton:@"RESET MY KEY" icon:@"arrow.counterclockwise" style:1];
-    [resetBtn addTarget:self action:@selector(resetKeyTap) forControlEvents:UIControlEventTouchUpInside];
-    [content addSubview:resetBtn];
+    UILabel *actLbl = [self zenSectionLabel:@"ACTIONS"];
+    [content addSubview:actLbl];
 
     UIButton *changeBtn = [self zenActionButton:@"CHANGE LICENSE KEY" icon:@"key.icloud.fill" style:0];
     [changeBtn addTarget:self action:@selector(changeKeyTap) forControlEvents:UIControlEventTouchUpInside];
     [content addSubview:changeBtn];
 
-    UIButton *signOutBtn = [self zenActionButton:@"SIGN OUT" icon:@"arrow.right.square.fill" style:2];
-    [signOutBtn addTarget:self action:@selector(signOutTap) forControlEvents:UIControlEventTouchUpInside];
-    [content addSubview:signOutBtn];
+    UIButton *signBtn = [self zenActionButton:@"SIGN OUT" icon:@"arrow.right.square.fill" style:2];
+    [signBtn addTarget:self action:@selector(zenSignOutConfirm) forControlEvents:UIControlEventTouchUpInside];
+    [content addSubview:signBtn];
+
+    UILabel *dev = [UILabel new]; dev.translatesAutoresizingMaskIntoConstraints = NO;
+    dev.text = @"DEVELOPER · SHAFAY"; dev.font = [UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightBold];
+    dev.textColor = [ZENTheme silverMute]; dev.textAlignment = NSTextAlignmentCenter;
+    [content addSubview:dev];
 
     [NSLayoutConstraint activateConstraints:@[
         [content.topAnchor constraintEqualToAnchor:sv.topAnchor],
@@ -3007,105 +3179,427 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [content.trailingAnchor constraintEqualToAnchor:sv.trailingAnchor],
         [content.widthAnchor constraintEqualToAnchor:sv.widthAnchor],
 
-        [secP.topAnchor constraintEqualToAnchor:content.topAnchor constant:14],
-        [secP.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:4],
-        [secP.trailingAnchor constraintLessThanOrEqualToAnchor:content.trailingAnchor],
+        [big.topAnchor constraintEqualToAnchor:content.topAnchor constant:14],
+        [big.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:2],
+        [sub.topAnchor constraintEqualToAnchor:big.bottomAnchor constant:4],
+        [sub.leadingAnchor constraintEqualToAnchor:big.leadingAnchor],
 
-        [prof.topAnchor constraintEqualToAnchor:secP.bottomAnchor constant:7],
-        [prof.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
-        [prof.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [pCard.topAnchor constraintEqualToAnchor:sub.bottomAnchor constant:18],
+        [pCard.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [pCard.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [lCard.topAnchor constraintEqualToAnchor:pCard.bottomAnchor constant:12],
+        [lCard.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [lCard.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [dCard.topAnchor constraintEqualToAnchor:lCard.bottomAnchor constant:12],
+        [dCard.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [dCard.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
 
-        [avatar.leadingAnchor constraintEqualToAnchor:prof.leadingAnchor constant:18],
-        [avatar.topAnchor constraintEqualToAnchor:prof.topAnchor constant:18],
-        [avatar.widthAnchor constraintEqualToConstant:60],
-        [avatar.heightAnchor constraintEqualToConstant:60],
-
-        [pName.leadingAnchor constraintEqualToAnchor:avatar.trailingAnchor constant:14],
-        [pName.topAnchor constraintEqualToAnchor:avatar.topAnchor constant:8],
-        [pName.trailingAnchor constraintLessThanOrEqualToAnchor:tierPill.leadingAnchor constant:-10],
-
-        [pSub.leadingAnchor constraintEqualToAnchor:pName.leadingAnchor],
-        [pSub.topAnchor constraintEqualToAnchor:pName.bottomAnchor constant:5],
-        [pSub.trailingAnchor constraintLessThanOrEqualToAnchor:tierPill.leadingAnchor constant:-10],
-
-        [tierPill.trailingAnchor constraintEqualToAnchor:prof.trailingAnchor constant:-16],
-        [tierPill.centerYAnchor constraintEqualToAnchor:avatar.centerYAnchor],
-        [tierPill.heightAnchor constraintEqualToConstant:22],
-        [tierL.leadingAnchor constraintEqualToAnchor:tierPill.leadingAnchor constant:11],
-        [tierL.trailingAnchor constraintEqualToAnchor:tierPill.trailingAnchor constant:-11],
-        [tierL.centerYAnchor constraintEqualToAnchor:tierPill.centerYAnchor],
-
-        [profDiv.topAnchor constraintEqualToAnchor:avatar.bottomAnchor constant:16],
-        [profDiv.leadingAnchor constraintEqualToAnchor:prof.leadingAnchor constant:16],
-        [profDiv.trailingAnchor constraintEqualToAnchor:prof.trailingAnchor constant:-16],
-        [profDiv.heightAnchor constraintEqualToConstant:1.0 / [UIScreen mainScreen].scale],
-
-        [supRow.topAnchor constraintEqualToAnchor:profDiv.bottomAnchor constant:2],
-        [supRow.leadingAnchor constraintEqualToAnchor:prof.leadingAnchor],
-        [supRow.trailingAnchor constraintEqualToAnchor:prof.trailingAnchor],
-        [supRow.heightAnchor constraintEqualToConstant:52],
-        [supRow.bottomAnchor constraintEqualToAnchor:prof.bottomAnchor constant:-6],
-
-        [secL.topAnchor constraintEqualToAnchor:prof.bottomAnchor constant:18],
-        [secL.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:4],
-        [secL.trailingAnchor constraintLessThanOrEqualToAnchor:content.trailingAnchor],
-
-        [lic.topAnchor constraintEqualToAnchor:secL.bottomAnchor constant:7],
-        [lic.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
-        [lic.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-
-        [rKey.topAnchor constraintEqualToAnchor:lic.topAnchor constant:4],
-        [rKey.leadingAnchor constraintEqualToAnchor:lic.leadingAnchor],
-        [rKey.trailingAnchor constraintEqualToAnchor:lic.trailingAnchor],
-        [rKey.heightAnchor constraintEqualToConstant:46],
-
-        [rPlan.topAnchor constraintEqualToAnchor:rKey.bottomAnchor],
-        [rPlan.leadingAnchor constraintEqualToAnchor:lic.leadingAnchor],
-        [rPlan.trailingAnchor constraintEqualToAnchor:lic.trailingAnchor],
-        [rPlan.heightAnchor constraintEqualToConstant:44],
-
-        [rValid.topAnchor constraintEqualToAnchor:rPlan.bottomAnchor],
-        [rValid.leadingAnchor constraintEqualToAnchor:lic.leadingAnchor],
-        [rValid.trailingAnchor constraintEqualToAnchor:lic.trailingAnchor],
-        [rValid.heightAnchor constraintEqualToConstant:44],
-
-        [rSince.topAnchor constraintEqualToAnchor:rValid.bottomAnchor],
-        [rSince.leadingAnchor constraintEqualToAnchor:lic.leadingAnchor],
-        [rSince.trailingAnchor constraintEqualToAnchor:lic.trailingAnchor],
-        [rSince.heightAnchor constraintEqualToConstant:44],
-
-        [rDev.topAnchor constraintEqualToAnchor:rSince.bottomAnchor],
-        [rDev.leadingAnchor constraintEqualToAnchor:lic.leadingAnchor],
-        [rDev.trailingAnchor constraintEqualToAnchor:lic.trailingAnchor],
-        [rDev.heightAnchor constraintEqualToConstant:44],
-
-        [rHwid.topAnchor constraintEqualToAnchor:rDev.bottomAnchor],
-        [rHwid.leadingAnchor constraintEqualToAnchor:lic.leadingAnchor],
-        [rHwid.trailingAnchor constraintEqualToAnchor:lic.trailingAnchor],
-        [rHwid.heightAnchor constraintEqualToConstant:44],
-        [rHwid.bottomAnchor constraintEqualToAnchor:lic.bottomAnchor constant:-6],
-
-        [secA.topAnchor constraintEqualToAnchor:lic.bottomAnchor constant:20],
-        [secA.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:4],
-        [secA.trailingAnchor constraintLessThanOrEqualToAnchor:content.trailingAnchor],
-
-        [resetBtn.topAnchor constraintEqualToAnchor:secA.bottomAnchor constant:8],
-        [resetBtn.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
-        [resetBtn.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-        [resetBtn.heightAnchor constraintEqualToConstant:52],
-
-        [changeBtn.topAnchor constraintEqualToAnchor:resetBtn.bottomAnchor constant:12],
+        [actLbl.topAnchor constraintEqualToAnchor:dCard.bottomAnchor constant:22],
+        [actLbl.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:4],
+        [changeBtn.topAnchor constraintEqualToAnchor:actLbl.bottomAnchor constant:8],
         [changeBtn.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
         [changeBtn.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
         [changeBtn.heightAnchor constraintEqualToConstant:52],
+        [signBtn.topAnchor constraintEqualToAnchor:changeBtn.bottomAnchor constant:12],
+        [signBtn.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [signBtn.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [signBtn.heightAnchor constraintEqualToConstant:52],
 
-        [signOutBtn.topAnchor constraintEqualToAnchor:changeBtn.bottomAnchor constant:12],
-        [signOutBtn.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
-        [signOutBtn.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-        [signOutBtn.heightAnchor constraintEqualToConstant:52],
-        [signOutBtn.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-18],
+        [dev.topAnchor constraintEqualToAnchor:signBtn.bottomAnchor constant:22],
+        [dev.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [dev.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [dev.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-18],
     ]];
 
+    return sv;
+}
+
+#pragma mark - Profile page
+
+-(void)editProfileName {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"EDIT NAME"
+                                                               message:@"Choose the name shown on your profile."
+                                                        preferredStyle:UIAlertControllerStyleAlert];
+    [a addTextFieldWithConfigurationHandler:^(UITextField *tf){
+        tf.text = [self zenProfileName];
+        tf.autocapitalizationType = UITextAutocapitalizationTypeWords;
+        tf.textColor = [ZENTheme silverHi];
+        tf.keyboardAppearance = UIKeyboardAppearanceDark;
+    }];
+    [a addAction:[UIAlertAction actionWithTitle:@"CANCEL" style:UIAlertActionStyleCancel handler:nil]];
+    __weak ZENMainVC *ws = self;
+    [a addAction:[UIAlertAction actionWithTitle:@"SAVE" style:UIAlertActionStyleDefault handler:^(UIAlertAction *act){
+        __strong ZENMainVC *sv = ws; if (!sv) return;
+        NSString *v = [a.textFields.firstObject.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (v.length) {
+            [[NSUserDefaults standardUserDefaults] setObject:v forKey:@"zen_profile_name"];
+            [[NSUserDefaults standardUserDefaults] synchronize];
+            UILabel *nm = (UILabel*)[sv->_detailView viewWithTag:7790];
+            if ([nm isKindOfClass:UILabel.class]) nm.text = v;
+            UILabel *an = (UILabel*)[sv->_accountContainer viewWithTag:7782];
+            if ([an isKindOfClass:UILabel.class]) an.text = v;
+            [sv showPopup:@"PROFILE UPDATED"];
+        }
+    }]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+-(void)changeAvatarTap {
+    PHPickerConfiguration *cfg = [[PHPickerConfiguration alloc] init];
+    cfg.filter = [PHPickerFilter imagesFilter];
+    cfg.selectionLimit = 1;
+    PHPickerViewController *pk = [[PHPickerViewController alloc] initWithConfiguration:cfg];
+    pk.delegate = self;
+    [self presentViewController:pk animated:YES completion:nil];
+}
+
+-(void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    PHPickerResult *r = results.firstObject;
+    if (![r.itemProvider canLoadObjectOfClass:UIImage.class]) return;
+    __weak ZENMainVC *ws = self;
+    [r.itemProvider loadObjectOfClass:UIImage.class completionHandler:^(UIImage *img, NSError *err) {
+        if (!img) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong ZENMainVC *sv = ws; if (!sv) return;
+            NSData *d = UIImageJPEGRepresentation(img, 0.85);
+            if ([d writeToFile:[sv zenProfileAvatarPath] atomically:YES]) {
+                UIImage *saved = [UIImage imageWithData:d];
+                UIImageView *av = (UIImageView*)[sv->_detailView viewWithTag:7791];
+                if ([av isKindOfClass:UIImageView.class]) av.image = saved;
+                UIImageView *aav = (UIImageView*)[sv->_accountContainer viewWithTag:7781];
+                if ([aav isKindOfClass:UIImageView.class]) aav.image = saved;
+                [sv showPopup:@"AVATAR UPDATED"];
+            }
+        });
+    }];
+}
+
+-(UIView*)buildProfilePage {
+    UIScrollView *sv = [UIScrollView new];
+    sv.translatesAutoresizingMaskIntoConstraints = NO;
+    sv.showsVerticalScrollIndicator = NO;
+    UIView *c = [UIView new]; c.translatesAutoresizingMaskIntoConstraints = NO; [sv addSubview:c];
+
+    UIImage *avImg = [self zenProfileAvatarImage] ?: ZENLogoImage();
+    UIButton *avBtn = [UIButton buttonWithType:UIButtonTypeCustom];
+    avBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [avBtn addTarget:self action:@selector(changeAvatarTap) forControlEvents:UIControlEventTouchUpInside];
+    [c addSubview:avBtn];
+
+    UIImageView *av = [[UIImageView alloc] initWithImage:avImg];
+    av.tag = 7791; av.translatesAutoresizingMaskIntoConstraints = NO;
+    av.contentMode = UIViewContentModeScaleAspectFill;
+    av.layer.cornerRadius = 46; av.layer.masksToBounds = YES;
+    av.layer.borderWidth = 1.4; av.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
+    av.userInteractionEnabled = NO;
+    [avBtn addSubview:av];
+
+    UIImageView *cam = [UIImageView new]; cam.translatesAutoresizingMaskIntoConstraints = NO;
+    cam.image = [UIImage systemImageNamed:@"camera.fill"]; cam.tintColor = [ZENTheme black05];
+    cam.backgroundColor = [ZENTheme silver]; cam.contentMode = UIViewContentModeScaleAspectFit;
+    cam.layer.cornerRadius = 13; cam.layer.borderWidth = 2; cam.layer.borderColor = [ZENTheme black05].CGColor;
+    [avBtn addSubview:cam];
+
+    UILabel *name = [UILabel new]; name.tag = 7790; name.translatesAutoresizingMaskIntoConstraints = NO;
+    name.text = [self zenProfileName]; name.font = [UIFont systemFontOfSize:23 weight:UIFontWeightHeavy];
+    name.textColor = [ZENTheme silverHi]; name.textAlignment = NSTextAlignmentCenter;
+    [c addSubview:name];
+
+    UIButton *editName = [UIButton buttonWithType:UIButtonTypeSystem];
+    editName.translatesAutoresizingMaskIntoConstraints = NO;
+    [editName setTitle:@"EDIT NAME" forState:0];
+    [editName setTitleColor:[ZENTheme silver] forState:0];
+    editName.titleLabel.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightBold];
+    editName.backgroundColor = [ZENTheme glassFillHi]; editName.layer.cornerRadius = 12;
+    editName.layer.borderWidth = 1; editName.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
+    editName.contentEdgeInsets = UIEdgeInsetsMake(7, 14, 7, 14);
+    [editName addTarget:self action:@selector(editProfileName) forControlEvents:UIControlEventTouchUpInside];
+    [c addSubview:editName];
+
+    NSString *key = [[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey] ?: @"—";
+    NSString *premId = key.length > 12 ? [NSString stringWithFormat:@"%@…%@", [key substringToIndex:6], [key substringFromIndex:key.length-4]] : key;
+    UIView *idCard = ZENGlassView(18); idCard.translatesAutoresizingMaskIntoConstraints = NO; idCard.backgroundColor = [ZENTheme black12];
+    [c addSubview:idCard];
+    UILabel *idCap = [UILabel new]; idCap.translatesAutoresizingMaskIntoConstraints = NO; idCap.text = @"PREMIUM ID";
+    idCap.font = [UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightBold]; idCap.textColor = [ZENTheme silverMute];
+    [idCard addSubview:idCap];
+    UILabel *idVal = [UILabel new]; idVal.translatesAutoresizingMaskIntoConstraints = NO; idVal.text = premId;
+    idVal.font = [UIFont monospacedSystemFontOfSize:14 weight:UIFontWeightBold]; idVal.textColor = [ZENTheme silverHi];
+    idVal.adjustsFontSizeToFitWidth = YES; idVal.minimumScaleFactor = 0.7;
+    [idCard addSubview:idVal];
+    UIButton *copyId = [UIButton buttonWithType:UIButtonTypeSystem]; copyId.translatesAutoresizingMaskIntoConstraints = NO;
+    [copyId setImage:[UIImage systemImageNamed:@"doc.on.doc"] forState:0]; copyId.tintColor = [ZENTheme silverMute];
+    [copyId addTarget:self action:@selector(copyLicenseKeyTap:) forControlEvents:UIControlEventTouchUpInside];
+    [idCard addSubview:copyId];
+
+    // Device status
+    BOOL supported = NO; NSString *supSub = @"Device / OS not supported";
+    if (FFWorseQuerySupported()) {
+        BOOL ready = FFWorseQueryPrepare();
+        supported = ready || FFWorseQueryHasSandboxAccess() || FFKernelExploitHasSandboxAccess();
+        if (supported) supSub = @"Ready to use functions";
+        else { NSString *r = FFWorseQueryFailureReason(); supSub = r.length ? r : FFWorseQueryStatusText(); }
+    } else {
+        NSOperatingSystemVersion ov = NSProcessInfo.processInfo.operatingSystemVersion;
+        if (ov.majorVersion == 15 || (ov.majorVersion == 16 && (ov.minorVersion < 7 || (ov.minorVersion == 7 && ov.patchVersion <= 16)))) {
+            supported = YES; supSub = @"Ready (blobswap / kexploit)";
+        }
+    }
+    UIView *statusCard = ZENGlassView(18); statusCard.translatesAutoresizingMaskIntoConstraints = NO; statusCard.backgroundColor = [ZENTheme black12];
+    [c addSubview:statusCard];
+    UIView *srow = [self createAccountRowWithIcon:(supported ? @"checkmark.shield.fill" : @"exclamationmark.shield.fill")
+                                            title:@"Device Status" subtitle:supSub
+                                      rightBadge:(supported ? @"Ready" : @"Unsupported") isBadgeGreen:supported];
+    [statusCard addSubview:srow];
+
+    // Developer
+    UIView *devCard = ZENGlassView(18); devCard.translatesAutoresizingMaskIntoConstraints = NO; devCard.backgroundColor = [ZENTheme black12];
+    [c addSubview:devCard];
+    UILabel *dCap = [UILabel new]; dCap.translatesAutoresizingMaskIntoConstraints = NO; dCap.text = @"DEVELOPER";
+    dCap.font = [UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightBold]; dCap.textColor = [ZENTheme silverMute];
+    [devCard addSubview:dCap];
+    UILabel *dName = [UILabel new]; dName.translatesAutoresizingMaskIntoConstraints = NO; dName.text = @"Shafay";
+    dName.font = [UIFont systemFontOfSize:20 weight:UIFontWeightBlack]; dName.textColor = [ZENTheme silverHi];
+    [devCard addSubview:dName];
+    UILabel *dSub = [UILabel new]; dSub.translatesAutoresizingMaskIntoConstraints = NO;
+    dSub.text = @"ZEN · Black / Silver Glass"; dSub.font = [ZENTheme captionFont]; dSub.textColor = [ZENTheme silverMute];
+    [devCard addSubview:dSub];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [c.topAnchor constraintEqualToAnchor:sv.topAnchor], [c.bottomAnchor constraintEqualToAnchor:sv.bottomAnchor],
+        [c.leadingAnchor constraintEqualToAnchor:sv.leadingAnchor], [c.trailingAnchor constraintEqualToAnchor:sv.trailingAnchor],
+        [c.widthAnchor constraintEqualToAnchor:sv.widthAnchor],
+
+        [avBtn.topAnchor constraintEqualToAnchor:c.topAnchor constant:18],
+        [avBtn.centerXAnchor constraintEqualToAnchor:c.centerXAnchor],
+        [avBtn.widthAnchor constraintEqualToConstant:92], [avBtn.heightAnchor constraintEqualToConstant:92],
+        [av.topAnchor constraintEqualToAnchor:avBtn.topAnchor], [av.leadingAnchor constraintEqualToAnchor:avBtn.leadingAnchor],
+        [av.trailingAnchor constraintEqualToAnchor:avBtn.trailingAnchor], [av.bottomAnchor constraintEqualToAnchor:avBtn.bottomAnchor],
+        [cam.trailingAnchor constraintEqualToAnchor:avBtn.trailingAnchor constant:2],
+        [cam.bottomAnchor constraintEqualToAnchor:avBtn.bottomAnchor constant:2],
+        [cam.widthAnchor constraintEqualToConstant:26], [cam.heightAnchor constraintEqualToConstant:26],
+
+        [name.topAnchor constraintEqualToAnchor:avBtn.bottomAnchor constant:12],
+        [name.centerXAnchor constraintEqualToAnchor:c.centerXAnchor],
+        [name.leadingAnchor constraintGreaterThanOrEqualToAnchor:c.leadingAnchor constant:16],
+        [name.trailingAnchor constraintLessThanOrEqualToAnchor:c.trailingAnchor constant:-16],
+        [editName.topAnchor constraintEqualToAnchor:name.bottomAnchor constant:10],
+        [editName.centerXAnchor constraintEqualToAnchor:c.centerXAnchor],
+
+        [idCard.topAnchor constraintEqualToAnchor:editName.bottomAnchor constant:20],
+        [idCard.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [idCard.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [idCap.topAnchor constraintEqualToAnchor:idCard.topAnchor constant:14], [idCap.leadingAnchor constraintEqualToAnchor:idCard.leadingAnchor constant:16],
+        [idVal.topAnchor constraintEqualToAnchor:idCap.bottomAnchor constant:5], [idVal.leadingAnchor constraintEqualToAnchor:idCap.leadingAnchor],
+        [idVal.trailingAnchor constraintLessThanOrEqualToAnchor:copyId.leadingAnchor constant:-10],
+        [copyId.trailingAnchor constraintEqualToAnchor:idCard.trailingAnchor constant:-16], [copyId.centerYAnchor constraintEqualToAnchor:idCard.centerYAnchor],
+        [copyId.widthAnchor constraintEqualToConstant:22], [copyId.heightAnchor constraintEqualToConstant:22],
+        [idVal.bottomAnchor constraintEqualToAnchor:idCard.bottomAnchor constant:-14],
+
+        [statusCard.topAnchor constraintEqualToAnchor:idCard.bottomAnchor constant:14],
+        [statusCard.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [statusCard.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [srow.topAnchor constraintEqualToAnchor:statusCard.topAnchor constant:4], [srow.leadingAnchor constraintEqualToAnchor:statusCard.leadingAnchor],
+        [srow.trailingAnchor constraintEqualToAnchor:statusCard.trailingAnchor], [srow.heightAnchor constraintEqualToConstant:52],
+        [srow.bottomAnchor constraintEqualToAnchor:statusCard.bottomAnchor constant:-6],
+
+        [devCard.topAnchor constraintEqualToAnchor:statusCard.bottomAnchor constant:14],
+        [devCard.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [devCard.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [dCap.topAnchor constraintEqualToAnchor:devCard.topAnchor constant:14], [dCap.leadingAnchor constraintEqualToAnchor:devCard.leadingAnchor constant:16],
+        [dName.topAnchor constraintEqualToAnchor:dCap.bottomAnchor constant:4], [dName.leadingAnchor constraintEqualToAnchor:dCap.leadingAnchor],
+        [dSub.topAnchor constraintEqualToAnchor:dName.bottomAnchor constant:2], [dSub.leadingAnchor constraintEqualToAnchor:dName.leadingAnchor],
+        [dSub.bottomAnchor constraintEqualToAnchor:devCard.bottomAnchor constant:-14],
+
+        [devCard.bottomAnchor constraintEqualToAnchor:c.bottomAnchor constant:-20],
+    ]];
+    return sv;
+}
+
+#pragma mark - License page
+
+-(UIView*)buildLicensePage {
+    UIScrollView *sv = [UIScrollView new];
+    sv.translatesAutoresizingMaskIntoConstraints = NO;
+    sv.showsVerticalScrollIndicator = NO;
+    UIView *c = [UIView new]; c.translatesAutoresizingMaskIntoConstraints = NO; [sv addSubview:c];
+
+    NSString *key = [[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey] ?: @"—";
+    NSString *exp = [[NSUserDefaults standardUserDefaults] stringForKey:kKeyExpiresAt] ?: @"PERMANENT";
+    NSString *created = [[NSUserDefaults standardUserDefaults] stringForKey:kKeyCreatedAt] ?: @"—";
+    NSString *tier = ([[[NSUserDefaults standardUserDefaults] stringForKey:kKeyTier] ?: @"premium"] uppercaseString);
+    NSString *hwid = ZENGetHWID();
+    NSString *hwShort = [NSString stringWithFormat:@"%@…", [[hwid substringToIndex:MIN(12,hwid.length)] uppercaseString]];
+    NSString *dev = [NSString stringWithFormat:@"%@ · iOS %@", [UIDevice currentDevice].model, [UIDevice currentDevice].systemVersion];
+
+    // Key hero
+    UIView *keyCard = ZENGlassView(20); keyCard.translatesAutoresizingMaskIntoConstraints = NO; keyCard.backgroundColor = [ZENTheme black12];
+    [c addSubview:keyCard];
+    UILabel *kCap = [UILabel new]; kCap.translatesAutoresizingMaskIntoConstraints = NO; kCap.text = @"LICENSE KEY";
+    kCap.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightBold]; kCap.textColor = [ZENTheme silverMute];
+    [keyCard addSubview:kCap];
+    UILabel *kVal = [UILabel new]; kVal.translatesAutoresizingMaskIntoConstraints = NO; kVal.text = key;
+    kVal.font = [UIFont monospacedSystemFontOfSize:14 weight:UIFontWeightBold]; kVal.textColor = [ZENTheme silverHi];
+    kVal.numberOfLines = 2; kVal.adjustsFontSizeToFitWidth = YES; kVal.minimumScaleFactor = 0.6;
+    [keyCard addSubview:kVal];
+    UIButton *kCopy = [UIButton buttonWithType:UIButtonTypeSystem]; kCopy.translatesAutoresizingMaskIntoConstraints = NO;
+    [kCopy setImage:[UIImage systemImageNamed:@"doc.on.doc.fill"] forState:0]; kCopy.tintColor = [ZENTheme silver];
+    [kCopy addTarget:self action:@selector(copyLicenseKeyTap:) forControlEvents:UIControlEventTouchUpInside];
+    [keyCard addSubview:kCopy];
+
+    // Live timer
+    UIView *timerCard = ZENGlassView(20); timerCard.translatesAutoresizingMaskIntoConstraints = NO; timerCard.backgroundColor = [ZENTheme black12];
+    [c addSubview:timerCard];
+    UILabel *tHead = [UILabel new]; tHead.translatesAutoresizingMaskIntoConstraints = NO; tHead.text = @"LIVE LICENSE TIMER";
+    tHead.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightBold]; tHead.textColor = [ZENTheme silver];
+    [timerCard addSubview:tHead];
+    _timerLbl = [UILabel new]; _timerLbl.translatesAutoresizingMaskIntoConstraints = NO; _timerLbl.text = @"--:--:--";
+    _timerLbl.font = [UIFont monospacedSystemFontOfSize:24 weight:UIFontWeightBlack]; _timerLbl.textColor = [ZENTheme silverHi];
+    [timerCard addSubview:_timerLbl];
+    _timerStatusLbl = [UILabel new]; _timerStatusLbl.translatesAutoresizingMaskIntoConstraints = NO; _timerStatusLbl.text = @"● ACTIVE";
+    _timerStatusLbl.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightBold]; _timerStatusLbl.textColor = ZENGreen;
+    [timerCard addSubview:_timerStatusLbl];
+
+    // Info rows
+    UIView *info = ZENGlassView(18); info.translatesAutoresizingMaskIntoConstraints = NO; info.backgroundColor = [ZENTheme black12];
+    [c addSubview:info];
+    NSArray *rows = @[
+        [self createAccountRowWithIcon:@"crown.fill" title:@"Plan" rightValue:tier],
+        [self createAccountRowWithIcon:@"calendar" title:@"Valid Until" rightValue:exp],
+        [self createAccountRowWithIcon:@"clock.arrow.circlepath" title:@"Activated" rightValue:created],
+        [self createAccountRowWithIcon:@"iphone" title:@"Device" rightValue:dev],
+        [self createAccountRowWithIcon:@"cpu" title:@"HWID" rightValue:hwShort],
+    ];
+    UIView *prev = nil;
+    for (UIView *r in rows) {
+        r.translatesAutoresizingMaskIntoConstraints = NO;
+        [info addSubview:r];
+        [r.leadingAnchor constraintEqualToAnchor:info.leadingAnchor].active = YES;
+        [r.trailingAnchor constraintEqualToAnchor:info.trailingAnchor].active = YES;
+        [r.heightAnchor constraintEqualToConstant:46].active = YES;
+        if (!prev) [r.topAnchor constraintEqualToAnchor:info.topAnchor constant:4].active = YES;
+        else [r.topAnchor constraintEqualToAnchor:prev.bottomAnchor].active = YES;
+        prev = r;
+    }
+    [prev.bottomAnchor constraintEqualToAnchor:info.bottomAnchor constant:-6].active = YES;
+
+    UIButton *reset = [self zenActionButton:@"RESET MY KEY" icon:@"arrow.counterclockwise" style:1];
+    [reset addTarget:self action:@selector(zenResetKeyConfirm) forControlEvents:UIControlEventTouchUpInside];
+    [c addSubview:reset];
+    UIButton *change = [self zenActionButton:@"CHANGE LICENSE KEY" icon:@"key.icloud.fill" style:0];
+    [change addTarget:self action:@selector(changeKeyTap) forControlEvents:UIControlEventTouchUpInside];
+    [c addSubview:change];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [c.topAnchor constraintEqualToAnchor:sv.topAnchor], [c.bottomAnchor constraintEqualToAnchor:sv.bottomAnchor],
+        [c.leadingAnchor constraintEqualToAnchor:sv.leadingAnchor], [c.trailingAnchor constraintEqualToAnchor:sv.trailingAnchor],
+        [c.widthAnchor constraintEqualToAnchor:sv.widthAnchor],
+
+        [keyCard.topAnchor constraintEqualToAnchor:c.topAnchor constant:14],
+        [keyCard.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [keyCard.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [kCap.topAnchor constraintEqualToAnchor:keyCard.topAnchor constant:16], [kCap.leadingAnchor constraintEqualToAnchor:keyCard.leadingAnchor constant:16],
+        [kVal.topAnchor constraintEqualToAnchor:kCap.bottomAnchor constant:6], [kVal.leadingAnchor constraintEqualToAnchor:kCap.leadingAnchor],
+        [kVal.trailingAnchor constraintLessThanOrEqualToAnchor:kCopy.leadingAnchor constant:-10],
+        [kCopy.trailingAnchor constraintEqualToAnchor:keyCard.trailingAnchor constant:-16], [kCopy.centerYAnchor constraintEqualToAnchor:keyCard.centerYAnchor],
+        [kCopy.widthAnchor constraintEqualToConstant:24], [kCopy.heightAnchor constraintEqualToConstant:24],
+        [kVal.bottomAnchor constraintEqualToAnchor:keyCard.bottomAnchor constant:-16],
+
+        [timerCard.topAnchor constraintEqualToAnchor:keyCard.bottomAnchor constant:14],
+        [timerCard.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [timerCard.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [tHead.topAnchor constraintEqualToAnchor:timerCard.topAnchor constant:16], [tHead.leadingAnchor constraintEqualToAnchor:timerCard.leadingAnchor constant:16],
+        [_timerLbl.topAnchor constraintEqualToAnchor:tHead.bottomAnchor constant:8], [_timerLbl.leadingAnchor constraintEqualToAnchor:tHead.leadingAnchor],
+        [_timerStatusLbl.topAnchor constraintEqualToAnchor:_timerLbl.bottomAnchor constant:6], [_timerStatusLbl.leadingAnchor constraintEqualToAnchor:tHead.leadingAnchor],
+        [_timerStatusLbl.bottomAnchor constraintEqualToAnchor:timerCard.bottomAnchor constant:-16],
+
+        [info.topAnchor constraintEqualToAnchor:timerCard.bottomAnchor constant:14],
+        [info.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [info.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+
+        [reset.topAnchor constraintEqualToAnchor:info.bottomAnchor constant:20],
+        [reset.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [reset.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [reset.heightAnchor constraintEqualToConstant:52],
+        [change.topAnchor constraintEqualToAnchor:reset.bottomAnchor constant:12],
+        [change.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [change.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [change.heightAnchor constraintEqualToConstant:52],
+        [change.bottomAnchor constraintEqualToAnchor:c.bottomAnchor constant:-20],
+    ]];
+
+    if (_clockTimer) { [_clockTimer invalidate]; _clockTimer = nil; }
+    [self updateLiveClock];
+    _clockTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(updateLiveClock) userInfo:nil repeats:YES];
+    return sv;
+}
+
+#pragma mark - Device page
+
+-(UIView*)buildDevicePage {
+    UIScrollView *sv = [UIScrollView new];
+    sv.translatesAutoresizingMaskIntoConstraints = NO;
+    sv.showsVerticalScrollIndicator = NO;
+    UIView *c = [UIView new]; c.translatesAutoresizingMaskIntoConstraints = NO; [sv addSubview:c];
+
+    BOOL supported = NO; NSString *supSub = @"Device / OS not supported";
+    if (FFWorseQuerySupported()) {
+        BOOL ready = FFWorseQueryPrepare();
+        supported = ready || FFWorseQueryHasSandboxAccess() || FFKernelExploitHasSandboxAccess();
+        if (supported) supSub = @"Ready to use functions";
+        else { NSString *r = FFWorseQueryFailureReason(); supSub = r.length ? r : FFWorseQueryStatusText(); }
+    } else {
+        NSOperatingSystemVersion ov = NSProcessInfo.processInfo.operatingSystemVersion;
+        if (ov.majorVersion == 15 || (ov.majorVersion == 16 && (ov.minorVersion < 7 || (ov.minorVersion == 7 && ov.patchVersion <= 16)))) {
+            supported = YES; supSub = @"Ready (blobswap / kexploit)";
+        }
+    }
+
+    UIView *statusCard = ZENGlassView(20); statusCard.translatesAutoresizingMaskIntoConstraints = NO; statusCard.backgroundColor = [ZENTheme black12];
+    [c addSubview:statusCard];
+    UIView *srow = [self createAccountRowWithIcon:(supported ? @"checkmark.shield.fill" : @"exclamationmark.shield.fill")
+                                            title:@"Device Status" subtitle:supSub
+                                      rightBadge:(supported ? @"Supported" : @"Unsupported") isBadgeGreen:supported];
+    [statusCard addSubview:srow];
+
+    NSString *hwid = ZENGetHWID();
+    UIView *info = ZENGlassView(18); info.translatesAutoresizingMaskIntoConstraints = NO; info.backgroundColor = [ZENTheme black12];
+    [c addSubview:info];
+    NSArray *rows = @[
+        [self createAccountRowWithIcon:@"iphone" title:@"Model" rightValue:[UIDevice currentDevice].model],
+        [self createAccountRowWithIcon:@"gearshape" title:@"iOS Version" rightValue:[UIDevice currentDevice].systemVersion],
+        [self createAccountRowWithIcon:@"cpu" title:@"HWID" rightValue:[NSString stringWithFormat:@"%@…", [[hwid substringToIndex:MIN(12,hwid.length)] uppercaseString]]],
+        [self createAccountRowWithIcon:@"number" title:@"Device ID" rightValue:hwid],
+    ];
+    UIView *prev = nil;
+    for (UIView *r in rows) {
+        r.translatesAutoresizingMaskIntoConstraints = NO;
+        [info addSubview:r];
+        [r.leadingAnchor constraintEqualToAnchor:info.leadingAnchor].active = YES;
+        [r.trailingAnchor constraintEqualToAnchor:info.trailingAnchor].active = YES;
+        [r.heightAnchor constraintEqualToConstant:48].active = YES;
+        if (!prev) [r.topAnchor constraintEqualToAnchor:info.topAnchor constant:4].active = YES;
+        else [r.topAnchor constraintEqualToAnchor:prev.bottomAnchor].active = YES;
+        prev = r;
+    }
+    [prev.bottomAnchor constraintEqualToAnchor:info.bottomAnchor constant:-6].active = YES;
+
+    UIButton *copy = [self zenActionButton:@"COPY DEVICE ID" icon:@"doc.on.doc" style:1];
+    [copy addTarget:self action:@selector(copyDeviceIDTap) forControlEvents:UIControlEventTouchUpInside];
+    [c addSubview:copy];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [c.topAnchor constraintEqualToAnchor:sv.topAnchor], [c.bottomAnchor constraintEqualToAnchor:sv.bottomAnchor],
+        [c.leadingAnchor constraintEqualToAnchor:sv.leadingAnchor], [c.trailingAnchor constraintEqualToAnchor:sv.trailingAnchor],
+        [c.widthAnchor constraintEqualToAnchor:sv.widthAnchor],
+
+        [statusCard.topAnchor constraintEqualToAnchor:c.topAnchor constant:14],
+        [statusCard.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [statusCard.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [srow.topAnchor constraintEqualToAnchor:statusCard.topAnchor constant:4], [srow.leadingAnchor constraintEqualToAnchor:statusCard.leadingAnchor],
+        [srow.trailingAnchor constraintEqualToAnchor:statusCard.trailingAnchor], [srow.heightAnchor constraintEqualToConstant:54],
+        [srow.bottomAnchor constraintEqualToAnchor:statusCard.bottomAnchor constant:-6],
+
+        [info.topAnchor constraintEqualToAnchor:statusCard.bottomAnchor constant:14],
+        [info.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [info.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+
+        [copy.topAnchor constraintEqualToAnchor:info.bottomAnchor constant:20],
+        [copy.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [copy.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [copy.heightAnchor constraintEqualToConstant:52],
+        [copy.bottomAnchor constraintEqualToAnchor:c.bottomAnchor constant:-20],
+    ]];
     return sv;
 }
 
@@ -3310,10 +3804,6 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     }
 }
 
--(void)openOfficialChannel {
-    NSURL *url = [NSURL URLWithString:@"https://t.me/zenpanels"];
-    if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
-}
 -(void)selectGameModeTap:(UIButton*)btn{
     if (btn.tag == 100) {
         self.selectedGameMode = @"FFTH";
@@ -3359,10 +3849,125 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     }];
 }
 // ── Injection ─────────────────────────────────────────────────────
+// ── Phase 4: live online functions (v2 category functions) ─────────
+-(NSString*)zenSlotDownloadURL:(ZENSlot*)slot opt:(NSInteger)opt {
+    if (slot.v2Id.length) {
+        return [NSString stringWithFormat:@"%@/api/v2/functions/%@/file", kServerBase, slot.v2Id];
+    }
+    return [NSString stringWithFormat:@"%@/slot-file/%ld/%ld", kServerBase, (long)opt, (long)slot.slotId];
+}
+
+-(NSInteger)zenStableId:(NSString*)s {
+    unsigned long h = 5381;
+    const char *p = s.UTF8String ?: "";
+    for (NSUInteger i = 0; p[i]; i++) h = ((h << 5) + h) + (unsigned char)p[i];
+    return (NSInteger)(h & 0x7fffffffUL);
+}
+
+-(ZENSlot*)zenSlotFromV2Function:(NSDictionary*)f categoryPath:(NSString*)catPath {
+    ZENSlot *s = [ZENSlot new];
+    NSString *fid = [f[@"id"] isKindOfClass:NSString.class] ? f[@"id"] : @"";
+    s.v2Id = fid;
+    s.slotId = [self zenStableId:fid];
+    s.name = [f[@"name"] isKindOfClass:NSString.class] ? f[@"name"] : @"Function";
+    NSString *d = [f[@"description"] isKindOfClass:NSString.class] ? f[@"description"] : nil;
+    if (!d.length && [f[@"applyNote"] isKindOfClass:NSString.class]) d = f[@"applyNote"];
+    s.desc = d ?: @"";
+    s.locked = [f[@"locked"] boolValue];
+    s.tier = @"user";
+    NSDictionary *file = [f[@"file"] isKindOfClass:NSDictionary.class] ? f[@"file"] : nil;
+    NSString *fn = file[@"name"];
+    if (![fn isKindOfClass:NSString.class] || !fn.length)
+        fn = [f[@"fileName"] isKindOfClass:NSString.class] ? f[@"fileName"] : @"file";
+    s.fileName = fn;
+    NSString *urlPath = file[@"url"];
+    if ([urlPath isKindOfClass:NSString.class] && urlPath.length) {
+        s.fileUrl = [urlPath hasPrefix:@"http"] ? urlPath : [kServerBase stringByAppendingString:urlPath];
+    }
+    NSString *tp = [f[@"targetPath"] isKindOfClass:NSString.class] ? f[@"targetPath"] : @"";
+    if (!tp.length) tp = catPath ?: @"";
+    if (tp.length) {
+        // The category belongs to the selected game, so its path already carries
+        // the correct bundle id. Populate the active mode's path field.
+        if ([self.selectedGameMode isEqualToString:@"FFMAX"]) { s.ffmaxPath = tp; s.subPath = tp; }
+        else { s.ffthPath = tp; s.subPath = tp; }
+    }
+    return s;
+}
+
+-(void)updateFunctionsStatus {
+    if (!_functionsStatusLbl) return;
+    if (_screen != ZENScreenFunctions) { _functionsStatusLbl.hidden = YES; return; }
+    if ([self currentSlots].count > 0) { _functionsStatusLbl.hidden = YES; return; }
+    _functionsStatusLbl.hidden = NO;
+    if (_functionsLoading) _functionsStatusLbl.text = @"Loading online functions…";
+    else if (_usingV2Functions) _functionsStatusLbl.text = @"No online functions in this category yet.";
+    else _functionsStatusLbl.text = @"No functions available for this game.";
+}
+
+-(void)fetchFunctionsForCategory:(NSDictionary*)cat silent:(BOOL)silent {
+    NSString *cid = [cat[@"id"] isKindOfClass:NSString.class] ? cat[@"id"] : @"";
+    if (!cid.length) { [self fallbackToLegacyFunctions]; return; }
+    _selectedCategory = cat;
+    if (!silent) {
+        _functionsLoading = YES;
+        _usingV2Functions = YES;
+        _v2Slots = @[];
+        [_tv reloadData];
+        [self updateFunctionsStatus];
+    }
+    NSString *enc = [cid stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: cid;
+    NSString *urlStr = [NSString stringWithFormat:@"%@/api/v2/categories/%@/functions", kServerBase, enc];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlStr]];
+    [req setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
+    req.timeoutInterval = 20.0;
+    ZENSignRequest(req, ZENGetHWID());
+    __weak ZENMainVC *ws = self;
+    [[ZENSecureSession() dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+        NSHTTPURLResponse *hr = [resp isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse*)resp : nil;
+        NSArray *funcs = nil;
+        if (data && !err && (!hr || (hr.statusCode >= 200 && hr.statusCode < 300))) {
+            id j = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            if ([j isKindOfClass:NSDictionary.class] && [j[@"functions"] isKindOfClass:NSArray.class]) funcs = j[@"functions"];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong ZENMainVC *sv = ws; if (!sv) return;
+            NSString *curId = [sv->_selectedCategory[@"id"] isKindOfClass:NSString.class] ? sv->_selectedCategory[@"id"] : @"";
+            if (![curId isEqualToString:cid]) return; // stale category response
+            sv->_functionsLoading = NO;
+            if (funcs) {
+                NSString *catPath = [cat[@"path"] isKindOfClass:NSString.class] ? cat[@"path"] : @"";
+                NSMutableArray<ZENSlot*> *m = [NSMutableArray arrayWithCapacity:funcs.count];
+                for (id f in funcs)
+                    if ([f isKindOfClass:NSDictionary.class]) [m addObject:[sv zenSlotFromV2Function:f categoryPath:catPath]];
+                sv->_v2Slots = m;
+                sv->_usingV2Functions = YES;
+                [sv->_tv reloadData];
+                [sv updateFunctionsStatus];
+            } else {
+                [sv fallbackToLegacyFunctions];
+            }
+        });
+    }] resume];
+}
+
+-(void)fallbackToLegacyFunctions {
+    _functionsLoading = NO;
+    _usingV2Functions = NO;
+    _v2Slots = nil;
+    [_tv reloadData];
+    [self updateFunctionsStatus];
+}
+
+-(void)refreshCurrentFunctionsSilently {
+    if (_screen != ZENScreenFunctions || !_selectedCategory) return;
+    [self fetchFunctionsForCategory:_selectedCategory silent:YES];
+}
+
 -(void)doInject:(ZENSlot*)slot dir:(NSString*)dir optNum:(NSInteger)opt ip:(NSIndexPath*)ip{
     ZENSlotCell*cell=(ZENSlotCell*)[_tv cellForRowAtIndexPath:ip];
     [cell setStatus:@"Downloading..." color:[UIColor systemYellowColor]];
-    NSString*autoUrl=[NSString stringWithFormat:@"%@/slot-file/%ld/%ld",kServerBase,(long)opt,(long)slot.slotId];
+    NSString*autoUrl=[self zenSlotDownloadURL:slot opt:opt];
     NSMutableURLRequest*req=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:autoUrl]];
     [req setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
     req.timeoutInterval = 20.0;
@@ -3514,7 +4119,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 -(void)doInjectPhoto:(ZENSlot*)slot dir:(NSString*)dir optNum:(NSInteger)opt ip:(NSIndexPath*)ip{
     ZENPhotoCell*cell=(ZENPhotoCell*)[_tv cellForRowAtIndexPath:ip];
     [cell setStatus:@"Downloading..." color:[UIColor systemYellowColor]];
-    NSString*autoUrl=[NSString stringWithFormat:@"%@/slot-file/%ld/%ld",kServerBase,(long)opt,(long)slot.slotId];
+    NSString*autoUrl=[self zenSlotDownloadURL:slot opt:opt];
     NSMutableURLRequest*req=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:autoUrl]];
     [req setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
     req.timeoutInterval = 20.0;
@@ -4027,21 +4632,21 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         BOOL sel = (i == _navSel);
         for (UIView *v in b.subviews) {
             if ([v isKindOfClass:UIImageView.class]) {
-                ((UIImageView*)v).tintColor = sel ? [ZENTheme black05] : [ZENTheme silverMute];
+                ((UIImageView*)v).tintColor = sel ? [ZENTheme onAccent] : [ZENTheme silverMute];
             } else if ([v isKindOfClass:UILabel.class]) {
-                ((UILabel*)v).textColor = sel ? [ZENTheme black05] : [ZENTheme silverMute];
+                ((UILabel*)v).textColor = sel ? [ZENTheme onAccent] : [ZENTheme silverMute];
             }
         }
     }
 }
 -(void)updateTopBarForScreen:(NSInteger)screen {
     BOOL canBack = (screen == ZENScreenGame || screen == ZENScreenFunctions);
-    _topBackW.constant = canBack ? 34 : 0;
-    _topIconLead.constant = canBack ? 4 : 10;
+    _drillBar.hidden = !canBack;
+    _drillH.constant = canBack ? 44 : 0;
     _topBackBtn.hidden = !canBack;
 
-    NSString *title = @"ZEN";
-    NSString *sub = @"Play Beyond Limits";
+    NSString *title = @"";
+    NSString *sub = @"";
     if (screen == ZENScreenGame) {
         NSDictionary *g = [self currentGameDict];
         title = ([g[@"name"] isKindOfClass:NSString.class] && [g[@"name"] length]) ? g[@"name"] : @"SELECT GAME";
@@ -4077,6 +4682,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     _secTitleLbl.hidden = !isFn;
     _methodBtn.hidden = !isFn || _tab != 0;
 
+    _detailView.hidden = YES;
     _navSel = isAcc ? 1 : (isSet ? 2 : 0);
     [self updateNavButtons];
     [self updateTopBarForScreen:screen];
@@ -4230,131 +4836,71 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [self showGameModeSelectionWithInitialTab:1];
 }
 -(void)buildUI{
-    // ── Top Header Bar: contextual chrome shared by every screen ──
-    UIView *brand = [UIView new]; brand.translatesAutoresizingMaskIntoConstraints = NO;
-    brand.backgroundColor=[ZENTheme black12];
-    brand.layer.cornerRadius = 18;
-    brand.layer.borderWidth = 1.2;
-    brand.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
-    brand.layer.shadowColor=[[ZENTheme silver] colorWithAlphaComponent:.35].CGColor;brand.layer.shadowRadius=12;brand.layer.shadowOpacity=.30; brand.layer.shadowOffset = CGSizeZero;
-    [self.view addSubview:brand];
-    _brandBar = brand;
+    // ── Minimal contextual drill bar (back + title). Hidden on the three roots,
+    //    which render their own large headers inside their scroll content. ──
+    UIView *drill = [UIView new];
+    drill.translatesAutoresizingMaskIntoConstraints = NO;
+    drill.backgroundColor = UIColor.clearColor;
+    [self.view addSubview:drill];
+    _drillBar = drill;
 
-    UIButton *backBtn = [UIButton buttonWithType:UIButtonTypeSystem]; backBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    UIButton *backBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    backBtn.translatesAutoresizingMaskIntoConstraints = NO;
     [backBtn setImage:[UIImage systemImageNamed:@"chevron.left"] forState:0];
     backBtn.tintColor = [ZENTheme silverHi];
     backBtn.contentMode = UIViewContentModeScaleAspectFit;
-    backBtn.contentEdgeInsets = UIEdgeInsetsMake(8, 10, 8, 6);
     [backBtn addTarget:self action:@selector(topBackTap) forControlEvents:UIControlEventTouchUpInside];
-    backBtn.hidden = YES;
-    [brand addSubview:backBtn];
+    [drill addSubview:backBtn];
     _topBackBtn = backBtn;
-    _topBackW = [backBtn.widthAnchor constraintEqualToConstant:0];
-    _topBackW.active = YES;
 
-    UIImageView *hIcon = [UIImageView new]; hIcon.translatesAutoresizingMaskIntoConstraints = NO;
-    hIcon.userInteractionEnabled = NO;
-    hIcon.contentMode = UIViewContentModeScaleAspectFill;
-    hIcon.layer.cornerRadius = 12; hIcon.layer.masksToBounds = YES;
-    hIcon.layer.borderWidth = 1.0; hIcon.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
-    hIcon.image=ZENLogoImage();
-    [brand addSubview:hIcon];
+    UILabel *dTitle = [UILabel new];
+    dTitle.translatesAutoresizingMaskIntoConstraints = NO;
+    dTitle.text = @"";
+    dTitle.font = [UIFont systemFontOfSize:18.5 weight:UIFontWeightBlack];
+    dTitle.textColor = [ZENTheme silverHi];
+    dTitle.adjustsFontSizeToFitWidth = YES; dTitle.minimumScaleFactor = 0.7;
+    [drill addSubview:dTitle];
+    _topTitle = dTitle;
 
-    _topIconLead = [hIcon.leadingAnchor constraintEqualToAnchor:backBtn.trailingAnchor constant:10];
-    _topIconLead.active = YES;
+    UILabel *dSub = [UILabel new];
+    dSub.translatesAutoresizingMaskIntoConstraints = NO;
+    dSub.text = @"";
+    dSub.font = [UIFont monospacedSystemFontOfSize:9 weight:UIFontWeightBold];
+    dSub.textColor = [ZENTheme silverMute];
+    dSub.adjustsFontSizeToFitWidth = YES; dSub.minimumScaleFactor = 0.7;
+    [drill addSubview:dSub];
+    _topSub = dSub;
 
-    UILabel *hTitle = [UILabel new]; hTitle.translatesAutoresizingMaskIntoConstraints = NO;
-    hTitle.userInteractionEnabled = NO;
-    hTitle.text = @"ZEN";
-    hTitle.font = [UIFont systemFontOfSize:17.5 weight:UIFontWeightBlack];
-    hTitle.textColor = [ZENTheme silverHi];
-    hTitle.adjustsFontSizeToFitWidth = YES; hTitle.minimumScaleFactor = 0.72;
-    [hTitle setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-    hTitle.layer.shadowColor=[ZENTheme silver].CGColor;hTitle.layer.shadowRadius=7;hTitle.layer.shadowOpacity=.28; hTitle.layer.shadowOffset = CGSizeZero;
-    [brand addSubview:hTitle];
-    _topTitle = hTitle;
+    _drillH = [drill.heightAnchor constraintEqualToConstant:0];
+    _drillH.active = YES;
+    drill.clipsToBounds = YES;
+    drill.hidden = YES;
 
-    UILabel *hSub = [UILabel new]; hSub.translatesAutoresizingMaskIntoConstraints = NO;
-    hSub.userInteractionEnabled = NO;
-    hSub.text = @"Play Beyond Limits";
-    hSub.font = [UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightBold];
-    hSub.textColor = [ZENTheme silverMute];
-    hSub.adjustsFontSizeToFitWidth = YES; hSub.minimumScaleFactor = 0.7;
-    [brand addSubview:hSub];
-    _topSub = hSub;
-
-    [NSLayoutConstraint activateConstraints:@[
-        [backBtn.leadingAnchor constraintEqualToAnchor:brand.leadingAnchor constant:2],
-        [backBtn.centerYAnchor constraintEqualToAnchor:brand.centerYAnchor],
-        [backBtn.heightAnchor constraintEqualToConstant:44],
-
-        [hIcon.centerYAnchor constraintEqualToAnchor:brand.centerYAnchor],
-        [hIcon.widthAnchor constraintEqualToConstant:40],
-        [hIcon.heightAnchor constraintEqualToConstant:40],
-
-        [hTitle.leadingAnchor constraintEqualToAnchor:hIcon.trailingAnchor constant:12],
-        [hTitle.topAnchor constraintEqualToAnchor:brand.topAnchor constant:13],
-        [hTitle.trailingAnchor constraintLessThanOrEqualToAnchor:brand.trailingAnchor constant:-12],
-
-        [hSub.leadingAnchor constraintEqualToAnchor:hTitle.leadingAnchor],
-        [hSub.topAnchor constraintEqualToAnchor:hTitle.bottomAnchor constant:2],
-        [hSub.trailingAnchor constraintLessThanOrEqualToAnchor:brand.trailingAnchor constant:-12],
-    ]];
-
-    // Target chip below the header — tapping it returns to game selection (Home)
-    UIView *typePill = [UIView new]; typePill.translatesAutoresizingMaskIntoConstraints = NO;
-    typePill.userInteractionEnabled=YES;UITapGestureRecognizer*typeTap=[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(typePillTap:)];[typePill addGestureRecognizer:typeTap];
-    typePill.backgroundColor=[ZENTheme glassFillHi];
-    typePill.layer.cornerRadius = 12;
-    typePill.layer.borderWidth = 1.0;
-    typePill.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
-    [self.view addSubview:typePill];
-    _typePill = typePill;
-
-    _modeBadgeLbl = [UILabel new];
-    _modeBadgeLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    _modeBadgeLbl.font = [UIFont monospacedSystemFontOfSize:10.5 weight:UIFontWeightBlack];
-    _modeBadgeLbl.textAlignment = NSTextAlignmentCenter;
-    [typePill addSubview:_modeBadgeLbl];
-
-    // Section Header (functions screen only)
-    UIView*accentBar=[UIView new];accentBar.translatesAutoresizingMaskIntoConstraints=NO;
-    accentBar.backgroundColor=ZENRed;accentBar.layer.cornerRadius=1.5;
-    [self.view addSubview:accentBar];
-    _accentBar = accentBar;
-    
-    UILabel*poLeft=[UILabel new];poLeft.translatesAutoresizingMaskIntoConstraints=NO;
-    poLeft.tag = 7771;
-    poLeft.text = @"AIMs";
-    poLeft.textColor=[ZENTheme silverHi];
-    poLeft.font = [UIFont systemFontOfSize:12 weight:UIFontWeightBlack];
-    [self.view addSubview:poLeft];
-    _secTitleLbl = poLeft;
-
-    // Sleek compact METHOD pill aligned right on AIMBOT SLOTS header row
-    _methodBtn = [UIButton buttonWithType:UIButtonTypeSystem]; _methodBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    _methodBtn.backgroundColor=[ZENTheme glassFillHi];
-    _methodBtn.layer.cornerRadius = 11;
-    _methodBtn.layer.borderWidth = 0.9;
-    _methodBtn.layer.borderColor = [ZENRed colorWithAlphaComponent:0.75].CGColor;
-    _methodBtn.contentEdgeInsets = UIEdgeInsetsMake(4, 11, 4, 11);
-    [_methodBtn setTitle:@"METHOD ▸" forState:0];
-    [_methodBtn setTitleColor:ZENRed forState:0];
-    _methodBtn.titleLabel.font = [UIFont systemFontOfSize:10 weight:UIFontWeightBlack];
-    [_methodBtn addTarget:self action:@selector(openMethodModal) forControlEvents:UIControlEventTouchUpInside];
-    [self.view addSubview:_methodBtn];
-    
-    // TableView / Slots Grid
+    // ── Functions table ──
     _tv=[[UITableView alloc]initWithFrame:CGRectZero style:UITableViewStylePlain];
-    _tv.translatesAutoresizingMaskIntoConstraints=NO;_tv.backgroundColor=UIColor.clearColor;
-    _tv.separatorStyle=0;_tv.dataSource=self;_tv.delegate=self;[self.view addSubview:_tv];
+    _tv.translatesAutoresizingMaskIntoConstraints=NO;
+    _tv.backgroundColor=UIColor.clearColor;
+    _tv.separatorStyle=UITableViewCellSeparatorStyleNone;
+    _tv.dataSource=self;_tv.delegate=self;
+    _tv.contentInset = UIEdgeInsetsMake(2, 0, 12, 0);
+    _tv.scrollIndicatorInsets = UIEdgeInsetsMake(0, 0, 12, 0);
+    [self.view addSubview:_tv];
 
-    // 5th Tab Dashboard (_systemView)
+    _functionsStatusLbl = [UILabel new];
+    _functionsStatusLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    _functionsStatusLbl.text = @"";
+    _functionsStatusLbl.font = [ZENTheme bodyFont];
+    _functionsStatusLbl.textColor = [ZENTheme silverMute];
+    _functionsStatusLbl.textAlignment = NSTextAlignmentCenter;
+    _functionsStatusLbl.numberOfLines = 0;
+    _functionsStatusLbl.hidden = YES;
+    [self.view addSubview:_functionsStatusLbl];
+
+    // ── Root screens ──
     _systemView = [self buildSystemDashboardView];
     _systemView.hidden = YES;
     [self.view addSubview:_systemView];
 
-    // Home (branding + welcome + available games) and Game (categories) screens
     _homeView = [self buildHomeView];
     _homeView.hidden = NO;
     [self.view addSubview:_homeView];
@@ -4366,47 +4912,67 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     _accountContainer = [self buildAccountView];
     _accountContainer.hidden = YES;
     [self.view addSubview:_accountContainer];
-    
-    // ── Floating translucent dock: HOME / ACCOUNT / SETTINGS ──
-    UIView*tabBar=[[UIView alloc]init];tabBar.translatesAutoresizingMaskIntoConstraints=NO;
-    tabBar.backgroundColor=[UIColor colorWithWhite:0.03 alpha:0.42];
+
+    // ── Sub-page detail overlay (Profile / License / Device / Settings pages) ──
+    _detailView = [UIView new];
+    _detailView.translatesAutoresizingMaskIntoConstraints = NO;
+    _detailView.backgroundColor = [ZENTheme black05];
+    _detailView.hidden = YES;
+    _detailView.clipsToBounds = YES;
+    [self.view addSubview:_detailView];
+
+    ZENStarfieldView *detailStars = [[ZENStarfieldView alloc] init];
+    detailStars.translatesAutoresizingMaskIntoConstraints = NO;
+    detailStars.userInteractionEnabled = NO;
+    detailStars.brightness = 0.8;
+    [_detailView addSubview:detailStars];
+
+    _detailBack = [UIButton buttonWithType:UIButtonTypeSystem];
+    _detailBack.translatesAutoresizingMaskIntoConstraints = NO;
+    [_detailBack setImage:[UIImage systemImageNamed:@"chevron.left"] forState:0];
+    _detailBack.tintColor = [ZENTheme silverHi];
+    [_detailBack addTarget:self action:@selector(closeDetail) forControlEvents:UIControlEventTouchUpInside];
+    [_detailView addSubview:_detailBack];
+
+    _detailTitle = [UILabel new];
+    _detailTitle.translatesAutoresizingMaskIntoConstraints = NO;
+    _detailTitle.text = @"";
+    _detailTitle.font = [UIFont systemFontOfSize:19 weight:UIFontWeightBlack];
+    _detailTitle.textColor = [ZENTheme silverHi];
+    [_detailView addSubview:_detailTitle];
+
+    _detailHost = [UIView new];
+    _detailHost.translatesAutoresizingMaskIntoConstraints = NO;
+    _detailHost.backgroundColor = UIColor.clearColor;
+    [_detailView addSubview:_detailHost];
+
+    // ── Floating borderless glass dock: HOME / ACCOUNT / SETTINGS ──
+    UIView*tabBar=[[UIView alloc]init];
+    tabBar.translatesAutoresizingMaskIntoConstraints=NO;
+    tabBar.backgroundColor=UIColor.clearColor;
     tabBar.layer.cornerRadius=26;
-    tabBar.layer.borderWidth=1.1;
-    tabBar.layer.borderColor=[ZENTheme hairlineStrong].CGColor;
-    tabBar.layer.shadowColor=[ZENTheme silver].CGColor;
-    tabBar.layer.shadowRadius=14;
-    tabBar.layer.shadowOpacity=0.28;
-    tabBar.layer.shadowOffset=CGSizeMake(0, 8);
+    tabBar.layer.masksToBounds = NO;
     [self.view addSubview:tabBar];
     _tabBar = tabBar;
 
-    // Real iOS-style frosted material behind the dock contents.
-    UIVisualEffectView *dockBlur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
+    UIVisualEffectView *dockBlur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:[ZENTheme materialBlurStyle]]];
     dockBlur.translatesAutoresizingMaskIntoConstraints = NO;
     dockBlur.userInteractionEnabled = NO;
     dockBlur.layer.cornerRadius = 26;
     dockBlur.clipsToBounds = YES;
     [tabBar addSubview:dockBlur];
-    [NSLayoutConstraint activateConstraints:@[
-        [dockBlur.topAnchor constraintEqualToAnchor:tabBar.topAnchor],
-        [dockBlur.bottomAnchor constraintEqualToAnchor:tabBar.bottomAnchor],
-        [dockBlur.leadingAnchor constraintEqualToAnchor:tabBar.leadingAnchor],
-        [dockBlur.trailingAnchor constraintEqualToAnchor:tabBar.trailingAnchor],
-    ]];
 
     UIView*tabIndicator=[[UIView alloc]initWithFrame:CGRectMake(6, 6, 60, 42)];
     tabIndicator.backgroundColor=[ZENTheme silver];
     tabIndicator.tag=999;
     tabIndicator.layer.cornerRadius=19;
-    tabIndicator.layer.borderWidth=1.0;
-    tabIndicator.layer.borderColor=[[ZENTheme silverHi] colorWithAlphaComponent:0.9].CGColor;
     tabIndicator.layer.shadowColor=[ZENTheme silver].CGColor;
-    tabIndicator.layer.shadowRadius=8;
-    tabIndicator.layer.shadowOpacity=0.30;
+    tabIndicator.layer.shadowRadius=6;
+    tabIndicator.layer.shadowOpacity=0.22;
     tabIndicator.layer.shadowOffset=CGSizeZero;
     [tabBar addSubview:tabIndicator];
     _tabIndicator = tabIndicator;
-    
+
     NSMutableArray<UIButton*>*btns=[NSMutableArray array];
     NSArray*tt=@[@"HOME",@"ACCOUNT",@"SETTINGS"];
     NSArray*ic=@[@"house.fill",@"person.crop.circle.fill",@"gearshape.fill"];
@@ -4414,7 +4980,6 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         UIButton*tb=[UIButton buttonWithType:UIButtonTypeCustom];tb.translatesAutoresizingMaskIntoConstraints=NO;
         tb.tag=i;[tb addTarget:self action:@selector(navTap:) forControlEvents:UIControlEventTouchUpInside];
         tb.backgroundColor=UIColor.clearColor;
-        tb.layer.cornerRadius=16;
 
         UIImageView *ni=[UIImageView new];ni.translatesAutoresizingMaskIntoConstraints=NO;
         ni.image=[UIImage systemImageNamed:ic[i]];
@@ -4450,67 +5015,90 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     tabStack.axis = UILayoutConstraintAxisHorizontal;
     tabStack.distribution = UIStackViewDistributionFillEqually;
     tabStack.spacing = 2;
+    tabStack.backgroundColor = UIColor.clearColor;
     [tabBar addSubview:tabStack];
 
-    _tvTopPlain = [_tv.topAnchor constraintEqualToAnchor:accentBar.bottomAnchor constant:10];
-    
-    // Constraints
     [NSLayoutConstraint activateConstraints:@[
-        [brand.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:14],
-        [brand.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14],
-        [brand.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:6],
-        [brand.heightAnchor constraintEqualToConstant:66],
+        [drill.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:6],
+        [drill.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
+        [drill.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
 
-        [typePill.topAnchor constraintEqualToAnchor:brand.bottomAnchor constant:8],
-        [typePill.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [typePill.widthAnchor constraintEqualToConstant:190],
-        [typePill.heightAnchor constraintEqualToConstant:30],
-        [_modeBadgeLbl.leadingAnchor constraintEqualToAnchor:typePill.leadingAnchor constant:14],
-        [_modeBadgeLbl.trailingAnchor constraintEqualToAnchor:typePill.trailingAnchor constant:-14],
-        [_modeBadgeLbl.centerYAnchor constraintEqualToAnchor:typePill.centerYAnchor],
-        
-        [accentBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:18],
-        [accentBar.topAnchor constraintEqualToAnchor:typePill.bottomAnchor constant:7],
-        [accentBar.widthAnchor constraintEqualToConstant:3],
-        [accentBar.heightAnchor constraintEqualToConstant:14],
-        
-        [poLeft.leadingAnchor constraintEqualToAnchor:accentBar.trailingAnchor constant:8],
-        [poLeft.centerYAnchor constraintEqualToAnchor:accentBar.centerYAnchor],
+        [backBtn.leadingAnchor constraintEqualToAnchor:drill.leadingAnchor],
+        [backBtn.centerYAnchor constraintEqualToAnchor:drill.centerYAnchor constant:-3],
+        [backBtn.widthAnchor constraintEqualToConstant:30],
+        [backBtn.heightAnchor constraintEqualToConstant:40],
 
-        [_methodBtn.centerYAnchor constraintEqualToAnchor:accentBar.centerYAnchor],
-        [_methodBtn.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
-        [_methodBtn.heightAnchor constraintEqualToConstant:24],
-        
-        _tvTopPlain,
+        [dTitle.leadingAnchor constraintEqualToAnchor:backBtn.trailingAnchor constant:4],
+        [dTitle.topAnchor constraintEqualToAnchor:drill.topAnchor constant:2],
+        [dTitle.trailingAnchor constraintLessThanOrEqualToAnchor:drill.trailingAnchor],
+        [dSub.leadingAnchor constraintEqualToAnchor:dTitle.leadingAnchor],
+        [dSub.topAnchor constraintEqualToAnchor:dTitle.bottomAnchor constant:1],
+        [dSub.trailingAnchor constraintLessThanOrEqualToAnchor:drill.trailingAnchor],
+
+        [_tv.topAnchor constraintEqualToAnchor:drill.bottomAnchor constant:8],
         [_tv.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:14],
         [_tv.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14],
         [_tv.bottomAnchor constraintEqualToAnchor:tabBar.topAnchor constant:-10],
 
-        [_systemView.topAnchor constraintEqualToAnchor:typePill.bottomAnchor constant:7],
+        [_functionsStatusLbl.centerXAnchor constraintEqualToAnchor:_tv.centerXAnchor],
+        [_functionsStatusLbl.centerYAnchor constraintEqualToAnchor:_tv.centerYAnchor constant:-40],
+        [_functionsStatusLbl.leadingAnchor constraintGreaterThanOrEqualToAnchor:_tv.leadingAnchor constant:24],
+        [_functionsStatusLbl.trailingAnchor constraintLessThanOrEqualToAnchor:_tv.trailingAnchor constant:-24],
+
+        [_systemView.topAnchor constraintEqualToAnchor:drill.bottomAnchor constant:8],
         [_systemView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:14],
         [_systemView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14],
         [_systemView.bottomAnchor constraintEqualToAnchor:tabBar.topAnchor constant:-10],
 
-        [_homeView.topAnchor constraintEqualToAnchor:typePill.bottomAnchor constant:7],
+        [_homeView.topAnchor constraintEqualToAnchor:drill.bottomAnchor constant:8],
         [_homeView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:14],
         [_homeView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14],
         [_homeView.bottomAnchor constraintEqualToAnchor:tabBar.topAnchor constant:-10],
 
-        [_gameView.topAnchor constraintEqualToAnchor:typePill.bottomAnchor constant:7],
+        [_gameView.topAnchor constraintEqualToAnchor:drill.bottomAnchor constant:8],
         [_gameView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:14],
         [_gameView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14],
         [_gameView.bottomAnchor constraintEqualToAnchor:tabBar.topAnchor constant:-10],
 
-        [_accountContainer.topAnchor constraintEqualToAnchor:typePill.bottomAnchor constant:7],
+        [_accountContainer.topAnchor constraintEqualToAnchor:drill.bottomAnchor constant:8],
         [_accountContainer.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:14],
         [_accountContainer.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14],
         [_accountContainer.bottomAnchor constraintEqualToAnchor:tabBar.topAnchor constant:-10],
-        
+
+        [_detailView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:6],
+        [_detailView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:12],
+        [_detailView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
+        [_detailView.bottomAnchor constraintEqualToAnchor:tabBar.topAnchor constant:-10],
+
+        [detailStars.topAnchor constraintEqualToAnchor:_detailView.topAnchor],
+        [detailStars.bottomAnchor constraintEqualToAnchor:_detailView.bottomAnchor],
+        [detailStars.leadingAnchor constraintEqualToAnchor:_detailView.leadingAnchor],
+        [detailStars.trailingAnchor constraintEqualToAnchor:_detailView.trailingAnchor],
+
+        [_detailBack.leadingAnchor constraintEqualToAnchor:_detailView.leadingAnchor constant:8],
+        [_detailBack.topAnchor constraintEqualToAnchor:_detailView.topAnchor constant:6],
+        [_detailBack.widthAnchor constraintEqualToConstant:34],
+        [_detailBack.heightAnchor constraintEqualToConstant:40],
+
+        [_detailTitle.leadingAnchor constraintEqualToAnchor:_detailBack.trailingAnchor constant:4],
+        [_detailTitle.centerYAnchor constraintEqualToAnchor:_detailBack.centerYAnchor],
+        [_detailTitle.trailingAnchor constraintLessThanOrEqualToAnchor:_detailView.trailingAnchor constant:-16],
+
+        [_detailHost.topAnchor constraintEqualToAnchor:_detailBack.bottomAnchor constant:6],
+        [_detailHost.leadingAnchor constraintEqualToAnchor:_detailView.leadingAnchor],
+        [_detailHost.trailingAnchor constraintEqualToAnchor:_detailView.trailingAnchor],
+        [_detailHost.bottomAnchor constraintEqualToAnchor:_detailView.bottomAnchor],
+
         [tabBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:12],
         [tabBar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
         [tabBar.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-6],
         [tabBar.heightAnchor constraintEqualToConstant:54],
-        
+
+        [dockBlur.topAnchor constraintEqualToAnchor:tabBar.topAnchor],
+        [dockBlur.bottomAnchor constraintEqualToAnchor:tabBar.bottomAnchor],
+        [dockBlur.leadingAnchor constraintEqualToAnchor:tabBar.leadingAnchor],
+        [dockBlur.trailingAnchor constraintEqualToAnchor:tabBar.trailingAnchor],
+
         [tabStack.topAnchor constraintEqualToAnchor:tabBar.topAnchor constant:6],
         [tabStack.bottomAnchor constraintEqualToAnchor:tabBar.bottomAnchor constant:-6],
         [tabStack.leadingAnchor constraintEqualToAnchor:tabBar.leadingAnchor constant:6],
@@ -4865,7 +5453,9 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     NSInteger tab = [self tabForCategorySlug:slug];
     if ([self isCategoryLocked:tab]) { [self showPopup:@"CATEGORY LOCKED"]; return; }
     [self selectCategoryTab:tab];
+    _selectedCategory = c;
     [self showScreen:ZENScreenFunctions animated:YES];
+    [self fetchFunctionsForCategory:c silent:NO];
 }
 
 -(void)updateGameHeader {
@@ -4893,82 +5483,117 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     content.translatesAutoresizingMaskIntoConstraints = NO;
     [sv addSubview:content];
 
-    // ── Premium welcome area ──
-    UIView *welcome = [UIView new]; welcome.translatesAutoresizingMaskIntoConstraints = NO;
-    welcome.backgroundColor = [ZENTheme black12];
-    welcome.layer.cornerRadius = 22;
-    welcome.layer.borderWidth = 1.2;
-    welcome.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
-    welcome.layer.shadowColor = [ZENTheme silver].CGColor;
-    welcome.layer.shadowRadius = 16;
-    welcome.layer.shadowOpacity = 0.20;
-    welcome.layer.shadowOffset = CGSizeZero;
+    NSString *tierRaw = [[NSUserDefaults standardUserDefaults] stringForKey:kKeyTier] ?: @"premium";
+    NSString *tierUp = tierRaw.uppercaseString;
+    NSString *hwid = ZENGetHWID();
+    NSString *hwShort = hwid.length > 16 ? [[hwid substringToIndex:16] uppercaseString] : hwid.uppercaseString;
+    NSString *pName = [self zenProfileName];
+
+    // ── Premium eyebrow ──
+    UIView *eyebrow = [UIView new];
+    eyebrow.translatesAutoresizingMaskIntoConstraints = NO;
+    eyebrow.backgroundColor = [ZENTheme glassFillHi];
+    eyebrow.layer.cornerRadius = 11;
+    eyebrow.layer.borderWidth = 0.9;
+    eyebrow.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
+    [content addSubview:eyebrow];
+
+    UIImageView *crown = [UIImageView new];
+    crown.translatesAutoresizingMaskIntoConstraints = NO;
+    crown.image = [UIImage systemImageNamed:@"crown.fill"];
+    crown.tintColor = [ZENTheme silver];
+    crown.contentMode = UIViewContentModeScaleAspectFit;
+    [eyebrow addSubview:crown];
+
+    UILabel *eyeLbl = [UILabel new];
+    eyeLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    eyeLbl.text = [NSString stringWithFormat:@"%@ MEMBER", tierUp];
+    eyeLbl.font = [UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightBold];
+    eyeLbl.textColor = [ZENTheme silverHi];
+    [eyebrow addSubview:eyeLbl];
+
+    // ── Welcome ──
+    UILabel *welcome = [UILabel new];
+    welcome.translatesAutoresizingMaskIntoConstraints = NO;
+    welcome.text = @"Welcome Back";
+    welcome.font = [UIFont systemFontOfSize:30 weight:UIFontWeightHeavy];
+    welcome.textColor = [ZENTheme silverHi];
+    welcome.adjustsFontSizeToFitWidth = YES;
+    welcome.minimumScaleFactor = 0.7;
     [content addSubview:welcome];
 
-    UIImageView *av = [UIImageView new]; av.translatesAutoresizingMaskIntoConstraints = NO;
-    av.image = ZENLogoImage();
-    av.contentMode = UIViewContentModeScaleAspectFill;
-    av.layer.cornerRadius = 26; av.layer.masksToBounds = YES;
-    av.layer.borderWidth = 1.3; av.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
-    [welcome addSubview:av];
+    UILabel *welcomeSub = [UILabel new];
+    welcomeSub.translatesAutoresizingMaskIntoConstraints = NO;
+    welcomeSub.text = [NSString stringWithFormat:@"%@ · Select your game to continue", pName];
+    welcomeSub.font = [ZENTheme bodyFont];
+    welcomeSub.textColor = [ZENTheme silverMid];
+    welcomeSub.adjustsFontSizeToFitWidth = YES;
+    welcomeSub.minimumScaleFactor = 0.75;
+    [content addSubview:welcomeSub];
 
-    UILabel *hello = [UILabel new]; hello.translatesAutoresizingMaskIntoConstraints = NO;
-    hello.text = @"WELCOME BACK";
-    hello.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightBold];
-    hello.textColor = [ZENTheme silverMute];
-    [welcome addSubview:hello];
+    // ── Device ID card ──
+    UIButton *devCard = [UIButton buttonWithType:UIButtonTypeCustom];
+    devCard.translatesAutoresizingMaskIntoConstraints = NO;
+    devCard.backgroundColor = [ZENTheme black12];
+    devCard.layer.cornerRadius = 18;
+    devCard.layer.borderWidth = 1.0;
+    devCard.layer.borderColor = [ZENTheme hairline].CGColor;
+    [devCard addTarget:self action:@selector(copyDeviceIDTap) forControlEvents:UIControlEventTouchUpInside];
+    [content addSubview:devCard];
 
-    NSString *tierRaw = [[NSUserDefaults standardUserDefaults] stringForKey:kKeyTier] ?: @"premium";
-    UILabel *uname = [UILabel new]; uname.translatesAutoresizingMaskIntoConstraints = NO;
-    uname.text = [NSString stringWithFormat:@"%@ MEMBER", tierRaw.uppercaseString];
-    uname.font = [UIFont systemFontOfSize:17 weight:UIFontWeightBlack];
-    uname.textColor = [ZENTheme silverHi];
-    uname.adjustsFontSizeToFitWidth = YES;
-    uname.minimumScaleFactor = 0.75;
-    [welcome addSubview:uname];
+    UIImageView *devIcon = [UIImageView new];
+    devIcon.translatesAutoresizingMaskIntoConstraints = NO;
+    devIcon.image = [UIImage systemImageNamed:@"cpu.fill"];
+    devIcon.tintColor = [ZENTheme silver];
+    devIcon.contentMode = UIViewContentModeScaleAspectFit;
+    devIcon.backgroundColor = [ZENTheme glassFillHi];
+    devIcon.layer.cornerRadius = 12;
+    [devCard addSubview:devIcon];
 
-    NSString *hwid = ZENGetHWID();
-    NSString *hw = hwid.length > 12 ? [[hwid substringToIndex:12] uppercaseString] : hwid.uppercaseString;
-    UILabel *devL = [UILabel new]; devL.translatesAutoresizingMaskIntoConstraints = NO;
-    devL.text = [NSString stringWithFormat:@"DEVICE · %@…", hw];
-    devL.font = [UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightBold];
-    devL.textColor = [ZENTheme silverMute];
-    devL.adjustsFontSizeToFitWidth = YES;
-    devL.minimumScaleFactor = 0.75;
-    [welcome addSubview:devL];
+    UILabel *devCap = [UILabel new];
+    devCap.translatesAutoresizingMaskIntoConstraints = NO;
+    devCap.text = @"DEVICE ID";
+    devCap.font = [UIFont monospacedSystemFontOfSize:9 weight:UIFontWeightBold];
+    devCap.textColor = [ZENTheme silverMute];
+    [devCard addSubview:devCap];
 
-    UIView *livePill = [UIView new]; livePill.translatesAutoresizingMaskIntoConstraints = NO;
-    livePill.backgroundColor = [ZENTheme glassFillHi];
-    livePill.layer.cornerRadius = 11;
-    livePill.layer.borderWidth = 0.9;
-    livePill.layer.borderColor = [[ZENTheme success] colorWithAlphaComponent:0.55].CGColor;
-    [welcome addSubview:livePill];
+    UILabel *devVal = [UILabel new];
+    devVal.translatesAutoresizingMaskIntoConstraints = NO;
+    devVal.text = [NSString stringWithFormat:@"%@…", hwShort];
+    devVal.font = [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightBold];
+    devVal.textColor = [ZENTheme silverHi];
+    devVal.adjustsFontSizeToFitWidth = YES;
+    devVal.minimumScaleFactor = 0.7;
+    [devCard addSubview:devVal];
 
-    UILabel *liveL = [UILabel new]; liveL.translatesAutoresizingMaskIntoConstraints = NO;
-    liveL.text = @"● ONLINE";
-    liveL.font = [UIFont monospacedSystemFontOfSize:9 weight:UIFontWeightBold];
-    liveL.textColor = [ZENTheme success];
-    [livePill addSubview:liveL];
+    UIImageView *copyIc = [UIImageView new];
+    copyIc.translatesAutoresizingMaskIntoConstraints = NO;
+    copyIc.image = [UIImage systemImageNamed:@"doc.on.doc"];
+    copyIc.tintColor = [ZENTheme silverMute];
+    copyIc.contentMode = UIViewContentModeScaleAspectFit;
+    [devCard addSubview:copyIc];
 
-    // ── Select App section ──
-    UILabel *sec1 = [UILabel new]; sec1.translatesAutoresizingMaskIntoConstraints = NO;
-    sec1.text = @"SELECT APP / GAME";
+    // ── Select App & Game ──
+    UILabel *sec1 = [UILabel new];
+    sec1.translatesAutoresizingMaskIntoConstraints = NO;
+    sec1.text = @"SELECT APP & GAME";
     sec1.font = [ZENTheme sectionFont];
     sec1.textColor = [ZENTheme silverHi];
     [content addSubview:sec1];
 
-    UILabel *sec1sub = [UILabel new]; sec1sub.translatesAutoresizingMaskIntoConstraints = NO;
-    sec1sub.text = @"Pick the client installed on this device";
+    UILabel *sec1sub = [UILabel new];
+    sec1sub.translatesAutoresizingMaskIntoConstraints = NO;
+    sec1sub.text = @"Choose the client installed on this device";
     sec1sub.font = [ZENTheme captionFont];
     sec1sub.textColor = [ZENTheme silverMute];
     [content addSubview:sec1sub];
 
-    // ── Available games & apps ──
-    UILabel *sec2 = [UILabel new]; sec2.translatesAutoresizingMaskIntoConstraints = NO;
-    sec2.text = @"AVAILABLE GAMES & APPS";
-    sec2.font = [ZENTheme sectionFont];
-    sec2.textColor = [ZENTheme silverHi];
-    [content addSubview:sec2];
+    UILabel *gamesLbl = [UILabel new];
+    gamesLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    gamesLbl.text = @"AVAILABLE GAMES";
+    gamesLbl.font = [UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightBold];
+    gamesLbl.textColor = [ZENTheme silverMute];
+    [content addSubview:gamesLbl];
 
     UIStackView *stack = [UIStackView new];
     stack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -4993,56 +5618,64 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [content.trailingAnchor constraintEqualToAnchor:sv.trailingAnchor],
         [content.widthAnchor constraintEqualToAnchor:sv.widthAnchor],
 
-        [welcome.topAnchor constraintEqualToAnchor:content.topAnchor constant:6],
-        [welcome.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
-        [welcome.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-        [welcome.heightAnchor constraintEqualToConstant:108],
+        [eyebrow.topAnchor constraintEqualToAnchor:content.topAnchor constant:12],
+        [eyebrow.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:2],
+        [eyebrow.heightAnchor constraintEqualToConstant:22],
+        [crown.leadingAnchor constraintEqualToAnchor:eyebrow.leadingAnchor constant:9],
+        [crown.centerYAnchor constraintEqualToAnchor:eyebrow.centerYAnchor],
+        [crown.widthAnchor constraintEqualToConstant:12],
+        [crown.heightAnchor constraintEqualToConstant:12],
+        [eyeLbl.leadingAnchor constraintEqualToAnchor:crown.trailingAnchor constant:6],
+        [eyeLbl.trailingAnchor constraintEqualToAnchor:eyebrow.trailingAnchor constant:-10],
+        [eyeLbl.centerYAnchor constraintEqualToAnchor:eyebrow.centerYAnchor],
 
-        [av.leadingAnchor constraintEqualToAnchor:welcome.leadingAnchor constant:16],
-        [av.centerYAnchor constraintEqualToAnchor:welcome.centerYAnchor],
-        [av.widthAnchor constraintEqualToConstant:52],
-        [av.heightAnchor constraintEqualToConstant:52],
+        [welcome.topAnchor constraintEqualToAnchor:eyebrow.bottomAnchor constant:12],
+        [welcome.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:2],
+        [welcome.trailingAnchor constraintLessThanOrEqualToAnchor:content.trailingAnchor],
 
-        [hello.leadingAnchor constraintEqualToAnchor:av.trailingAnchor constant:14],
-        [hello.topAnchor constraintEqualToAnchor:welcome.topAnchor constant:24],
+        [welcomeSub.topAnchor constraintEqualToAnchor:welcome.bottomAnchor constant:4],
+        [welcomeSub.leadingAnchor constraintEqualToAnchor:welcome.leadingAnchor],
+        [welcomeSub.trailingAnchor constraintLessThanOrEqualToAnchor:content.trailingAnchor],
 
-        [uname.leadingAnchor constraintEqualToAnchor:av.trailingAnchor constant:14],
-        [uname.topAnchor constraintEqualToAnchor:hello.bottomAnchor constant:4],
-        [uname.trailingAnchor constraintLessThanOrEqualToAnchor:livePill.leadingAnchor constant:-10],
+        [devCard.topAnchor constraintEqualToAnchor:welcomeSub.bottomAnchor constant:16],
+        [devCard.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [devCard.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [devCard.heightAnchor constraintEqualToConstant:64],
 
-        [devL.leadingAnchor constraintEqualToAnchor:av.trailingAnchor constant:14],
-        [devL.topAnchor constraintEqualToAnchor:uname.bottomAnchor constant:4],
-        [devL.trailingAnchor constraintLessThanOrEqualToAnchor:livePill.leadingAnchor constant:-10],
+        [devIcon.leadingAnchor constraintEqualToAnchor:devCard.leadingAnchor constant:14],
+        [devIcon.centerYAnchor constraintEqualToAnchor:devCard.centerYAnchor],
+        [devIcon.widthAnchor constraintEqualToConstant:38],
+        [devIcon.heightAnchor constraintEqualToConstant:38],
 
-        [livePill.trailingAnchor constraintEqualToAnchor:welcome.trailingAnchor constant:-16],
-        [livePill.centerYAnchor constraintEqualToAnchor:welcome.centerYAnchor],
-        [livePill.heightAnchor constraintEqualToConstant:24],
-        [liveL.leadingAnchor constraintEqualToAnchor:livePill.leadingAnchor constant:10],
-        [liveL.trailingAnchor constraintEqualToAnchor:livePill.trailingAnchor constant:-10],
-        [liveL.centerYAnchor constraintEqualToAnchor:livePill.centerYAnchor],
+        [devCap.leadingAnchor constraintEqualToAnchor:devIcon.trailingAnchor constant:12],
+        [devCap.topAnchor constraintEqualToAnchor:devCard.topAnchor constant:13],
+        [devVal.leadingAnchor constraintEqualToAnchor:devCap.leadingAnchor],
+        [devVal.topAnchor constraintEqualToAnchor:devCap.bottomAnchor constant:3],
+        [devVal.trailingAnchor constraintLessThanOrEqualToAnchor:copyIc.leadingAnchor constant:-8],
 
-        [sec1.topAnchor constraintEqualToAnchor:welcome.bottomAnchor constant:20],
+        [copyIc.trailingAnchor constraintEqualToAnchor:devCard.trailingAnchor constant:-16],
+        [copyIc.centerYAnchor constraintEqualToAnchor:devCard.centerYAnchor],
+        [copyIc.widthAnchor constraintEqualToConstant:17],
+        [copyIc.heightAnchor constraintEqualToConstant:17],
+
+        [sec1.topAnchor constraintEqualToAnchor:devCard.bottomAnchor constant:22],
         [sec1.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:2],
         [sec1.trailingAnchor constraintLessThanOrEqualToAnchor:content.trailingAnchor],
-
         [sec1sub.topAnchor constraintEqualToAnchor:sec1.bottomAnchor constant:4],
-        [sec1sub.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:2],
+        [sec1sub.leadingAnchor constraintEqualToAnchor:sec1.leadingAnchor],
         [sec1sub.trailingAnchor constraintLessThanOrEqualToAnchor:content.trailingAnchor],
 
-        [sec2.topAnchor constraintEqualToAnchor:sec1sub.bottomAnchor constant:20],
-        [sec2.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:2],
-        [sec2.trailingAnchor constraintLessThanOrEqualToAnchor:content.trailingAnchor],
+        [gamesLbl.topAnchor constraintEqualToAnchor:sec1sub.bottomAnchor constant:16],
+        [gamesLbl.leadingAnchor constraintEqualToAnchor:sec1.leadingAnchor],
 
-        [stack.topAnchor constraintEqualToAnchor:sec2.bottomAnchor constant:10],
+        [stack.topAnchor constraintEqualToAnchor:gamesLbl.bottomAnchor constant:9],
         [stack.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
         [stack.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-        [stack.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-14],
+        [stack.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-16],
     ]];
 
     return sv;
 }
-
-#pragma mark - Game screen (header + categories)
 
 -(UIView*)buildGameView {
     UIScrollView *sv = [UIScrollView new];
@@ -5330,6 +5963,11 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     BOOL on = sw.on;
     [[NSUserDefaults standardUserDefaults] setBool:on forKey:@"zen_bg_effects"];
     [[NSUserDefaults standardUserDefaults] synchronize];
+    // Keep the Settings and Appearance-page switches in sync.
+    for (NSInteger t in @[@9101, @9102]) {
+        UISwitch *other = (UISwitch*)[self.view viewWithTag:t.integerValue];
+        if ([other isKindOfClass:UISwitch.class] && other != sw) [other setOn:on animated:YES];
+    }
     [UIView animateWithDuration:0.25 animations:^{
         UIView *bg = [self.view viewWithTag:7710];
         if (bg) bg.alpha = on ? 1.0 : 0.0;
@@ -5351,6 +5989,57 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     [self presentViewController:a animated:YES completion:nil];
 }
 
+-(void)settingsNavTap:(UIButton*)b {
+    switch (b.tag) {
+        case 0: [self pushDetail:[self buildAppearancePage] title:@"Appearance"]; break;
+        case 1: [self pushDetail:[self buildNotificationsPage] title:@"Notifications"]; break;
+        case 2: [self pushDetail:[self buildChannelPage] title:@"Official Channel"]; break;
+        case 3: [self pushDetail:[self buildAboutPage] title:@"About ZEN"]; break;
+        case 4: [self pushDetail:[self buildCachePage] title:@"Clear Caches"]; break;
+        default: break;
+    }
+}
+
+-(NSString*)zenEffectsKey { return @"zen_bg_effects"; }
+-(BOOL)zenEffectsEnabled {
+    if ([[NSUserDefaults standardUserDefaults] objectForKey:[self zenEffectsKey]])
+        return [[NSUserDefaults standardUserDefaults] boolForKey:[self zenEffectsKey]];
+    return YES; // effects ON by default
+}
+
+-(void)notificationsToggle:(UISwitch*)sw {
+    [[NSUserDefaults standardUserDefaults] setBool:sw.on forKey:@"zen_notifications_enabled"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+    [self showPopup:(sw.on ? @"NOTIFICATIONS ON" : @"NOTIFICATIONS OFF")];
+}
+
+-(void)openOfficialChannel {
+    NSString *u = _cfg.officialChannel;
+    if (![u isKindOfClass:NSString.class] || !u.length || [u containsString:@"YOUR_CHANNEL_LINK"])
+        u = @"https://t.me/zenpanels";
+    NSURL *url = [NSURL URLWithString:u];
+    if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+}
+
+-(void)changeThemeMode:(NSInteger)mode {
+    BOOL light = (mode == 1);
+    [ZENTheme setLightMode:light];
+    [[NSUserDefaults standardUserDefaults] setBool:light forKey:@"zen_theme_light"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+    UIWindow *w = self.view.window;
+    if (@available(iOS 13.0, *)) {
+        w.overrideUserInterfaceStyle = light ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
+    }
+    [self showPopup:(light ? @"LIGHT THEME" : @"DARK THEME")];
+    // Rebuild the main UI so every token-backed surface re-renders in the new mode.
+    UIViewController *root = w.rootViewController;
+    if ([root isKindOfClass:[ZENInjectorVC class]]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [(ZENInjectorVC*)root showMain];
+        });
+    }
+}
+
 -(UIView*)buildSystemDashboardView {
     UIScrollView *sv = [UIScrollView new];
     sv.translatesAutoresizingMaskIntoConstraints = NO;
@@ -5361,200 +6050,38 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     content.translatesAutoresizingMaskIntoConstraints = NO;
     [sv addSubview:content];
 
-    UIStackView *root = [UIStackView new];
-    root.translatesAutoresizingMaskIntoConstraints = NO;
-    root.axis = UILayoutConstraintAxisVertical;
-    root.spacing = 8;
-    root.alignment = UIStackViewAlignmentFill;
-    [content addSubview:root];
+    UILabel *big = [UILabel new]; big.translatesAutoresizingMaskIntoConstraints = NO;
+    big.text = @"Settings"; big.font = [UIFont systemFontOfSize:30 weight:UIFontWeightHeavy];
+    big.textColor = [ZENTheme silverHi];
+    [content addSubview:big];
 
-    // ── License timer card ─────────────────────────────────────────
-    UIView *clockCard = [UIView new]; clockCard.translatesAutoresizingMaskIntoConstraints = NO;
-    clockCard.backgroundColor=[ZENTheme black12];
-    clockCard.layer.cornerRadius = 20; clockCard.clipsToBounds = YES;
-    clockCard.layer.borderWidth = 1.2; clockCard.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
-    [root addArrangedSubview:clockCard];
-    [clockCard.heightAnchor constraintEqualToConstant:104].active = YES;
+    UILabel *sub = [UILabel new]; sub.translatesAutoresizingMaskIntoConstraints = NO;
+    sub.text = @"Appearance · Notifications · Info"; sub.font = [ZENTheme bodyFont]; sub.textColor = [ZENTheme silverMute];
+    [content addSubview:sub];
 
-    UIView *clockBox = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 96, 96)];
-    clockBox.translatesAutoresizingMaskIntoConstraints = NO;
-    clockBox.alpha = 0.45; clockBox.userInteractionEnabled = NO;
-    [clockCard addSubview:clockBox];
+    UIButton *r0 = [self zenSettingsActionRowWithIcon:@"paintpalette.fill" title:@"Appearance" action:@selector(settingsNavTap:)];
+    r0.tag = 0;
+    UIButton *r1 = [self zenSettingsActionRowWithIcon:@"bell.badge.fill" title:@"Notifications" action:@selector(settingsNavTap:)];
+    r1.tag = 1;
+    UIButton *r2 = [self zenSettingsActionRowWithIcon:@"paperplane.fill" title:@"Official Channel" action:@selector(settingsNavTap:)];
+    r2.tag = 2;
+    UIButton *r3 = [self zenSettingsActionRowWithIcon:@"info.circle.fill" title:@"About ZEN" action:@selector(settingsNavTap:)];
+    r3.tag = 3;
+    UIButton *r4 = [self zenSettingsActionRowWithIcon:@"trash.fill" title:@"Clear Caches" action:@selector(settingsNavTap:)];
+    r4.tag = 4;
+    UIView *navCard = [self zenGroupedCardWithRows:@[r0, r1, r2, r3, r4]];
+    [content addSubview:navCard];
 
-    CAShapeLayer *dial = [CAShapeLayer layer];
-    dial.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(4, 4, 88, 88)].CGPath;
-    dial.fillColor = UIColor.clearColor.CGColor; dial.strokeColor = ZENGreen.CGColor; dial.lineWidth = 2.0;
-    [clockBox.layer addSublayer:dial];
+    UILabel *fxLbl = [self zenSectionLabel:@"BACKGROUND EFFECTS"];
+    [content addSubview:fxLbl];
+    UIView *fxRow = [self zenSettingsToggleRowWithIcon:@"sparkles" title:@"Moving Silver Stars" on:[self zenEffectsEnabled] tag:9101];
+    UIView *fxCard = [self zenGroupedCardWithRows:@[fxRow]];
+    [content addSubview:fxCard];
 
-    _hrHand = [CALayer layer]; _hrHand.backgroundColor = [ZENTheme silverHi].CGColor;
-    _hrHand.bounds = CGRectMake(0, 0, 3, 22); _hrHand.anchorPoint = CGPointMake(0.5, 0.9);
-    _hrHand.position = CGPointMake(48, 48); _hrHand.cornerRadius = 1.5;
-    [clockBox.layer addSublayer:_hrHand];
-
-    _minHand = [CALayer layer]; _minHand.backgroundColor = [ZENTheme silverMid].CGColor;
-    _minHand.bounds = CGRectMake(0, 0, 2, 30); _minHand.anchorPoint = CGPointMake(0.5, 0.9);
-    _minHand.position = CGPointMake(48, 48); _minHand.cornerRadius = 1.0;
-    [clockBox.layer addSublayer:_minHand];
-
-    _secHand = [CALayer layer]; _secHand.backgroundColor = [ZENTheme silver].CGColor;
-    _secHand.bounds = CGRectMake(0, 0, 1.5, 36); _secHand.anchorPoint = CGPointMake(0.5, 0.85);
-    _secHand.position = CGPointMake(48, 48);
-    [clockBox.layer addSublayer:_secHand];
-
-    UILabel *tHead = [UILabel new]; tHead.translatesAutoresizingMaskIntoConstraints = NO;
-    tHead.text = @"LIVE LICENSE TIMER";
-    tHead.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightBold];
-    tHead.textColor = [ZENTheme silver];
-    [clockCard addSubview:tHead];
-
-    _timerLbl = [UILabel new]; _timerLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    _timerLbl.text = @"--:--:--";
-    _timerLbl.font = [UIFont monospacedSystemFontOfSize:22 weight:UIFontWeightBlack];
-    _timerLbl.textColor=[ZENTheme silverHi];
-    [clockCard addSubview:_timerLbl];
-
-    _timerStatusLbl = [UILabel new]; _timerStatusLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    _timerStatusLbl.text = @"● ACTIVE";
-    _timerStatusLbl.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightBold];
-    _timerStatusLbl.textColor = ZENGreen;
-    [clockCard addSubview:_timerStatusLbl];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [clockBox.trailingAnchor constraintEqualToAnchor:clockCard.trailingAnchor constant:-12],
-        [clockBox.centerYAnchor constraintEqualToAnchor:clockCard.centerYAnchor],
-        [clockBox.widthAnchor constraintEqualToConstant:96],
-        [clockBox.heightAnchor constraintEqualToConstant:96],
-        [tHead.leadingAnchor constraintEqualToAnchor:clockCard.leadingAnchor constant:16],
-        [tHead.topAnchor constraintEqualToAnchor:clockCard.topAnchor constant:14],
-        [_timerLbl.leadingAnchor constraintEqualToAnchor:tHead.leadingAnchor],
-        [_timerLbl.topAnchor constraintEqualToAnchor:tHead.bottomAnchor constant:6],
-        [_timerStatusLbl.leadingAnchor constraintEqualToAnchor:tHead.leadingAnchor],
-        [_timerStatusLbl.topAnchor constraintEqualToAnchor:_timerLbl.bottomAnchor constant:6],
-    ]];
-    [root addArrangedSubview:[self zenVSpacer:8]];
-
-    // ── APPEARANCE ─────────────────────────────────────────────────
-    [root addArrangedSubview:[self zenSectionLabel:@"APPEARANCE"]];
-
-    BOOL fxOn = YES;
-    if ([[NSUserDefaults standardUserDefaults] objectForKey:@"zen_bg_effects"]) {
-        fxOn = [[NSUserDefaults standardUserDefaults] boolForKey:@"zen_bg_effects"];
-    }
-    UIView *themeRow = [self createAccountRowWithIcon:@"paintpalette.fill" title:@"Theme" rightValue:@"Black · Silver"];
-    [themeRow.heightAnchor constraintEqualToConstant:48].active = YES;
-    UIView *fxRow = [self zenSettingsToggleRowWithIcon:@"sparkles" title:@"Background Effects" on:fxOn tag:9101];
-    UIView *appearanceCard = [self zenGroupedCardWithRows:@[themeRow, fxRow]];
-    [root addArrangedSubview:appearanceCard];
-    [root addArrangedSubview:[self zenVSpacer:8]];
-
-    // ── STORAGE & CACHE ────────────────────────────────────────────
-    [root addArrangedSubview:[self zenSectionLabel:@"STORAGE & CACHE"]];
-
-    UIView *cacheCard = [UIView new];
-    cacheCard.translatesAutoresizingMaskIntoConstraints = NO;
-    cacheCard.backgroundColor=[ZENTheme black12];
-    cacheCard.layer.cornerRadius = 18;
-    cacheCard.layer.borderWidth = 1.1;
-    cacheCard.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
-    cacheCard.clipsToBounds = YES;
-    [root addArrangedSubview:cacheCard];
-
-    _cleanCacheBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    _cleanCacheBtn.translatesAutoresizingMaskIntoConstraints = NO;
-    _cleanCacheBtn.backgroundColor=[ZENTheme glassFillHi];
-    _cleanCacheBtn.layer.cornerRadius = 14; _cleanCacheBtn.layer.borderWidth = 1.1;
-    _cleanCacheBtn.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
-    [_cleanCacheBtn setTitleColor:[ZENTheme silverHi] forState:0];
-    _cleanCacheBtn.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightBlack];
-    [_cleanCacheBtn addTarget:self action:@selector(cleanGameCacheTap:) forControlEvents:UIControlEventTouchUpInside];
-
-    _cacheSpin = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-    _cacheSpin.translatesAutoresizingMaskIntoConstraints = NO; _cacheSpin.hidesWhenStopped = YES;
-    [_cleanCacheBtn addSubview:_cacheSpin];
-
-    _cacheStatusLbl = [UILabel new];
-    _cacheStatusLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    _cacheStatusLbl.text = @"Ready to clean cache";
-    _cacheStatusLbl.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightMedium];
-    _cacheStatusLbl.textColor = [ZENTheme silverMid];
-    _cacheStatusLbl.numberOfLines = 0;
-
-    UIButton *clearNormalBtn=[UIButton buttonWithType:UIButtonTypeSystem];
-    clearNormalBtn.translatesAutoresizingMaskIntoConstraints=NO; clearNormalBtn.backgroundColor=[ZENTheme glassFillHi];
-    clearNormalBtn.layer.cornerRadius=14; clearNormalBtn.layer.borderWidth=1; clearNormalBtn.layer.borderColor=[[ZENTheme success] colorWithAlphaComponent:.72].CGColor;
-    [clearNormalBtn setTitle:@"CLEAR FF NORMAL CACHE" forState:0]; [clearNormalBtn setTitleColor:[ZENTheme success] forState:0];
-    clearNormalBtn.titleLabel.font=[UIFont systemFontOfSize:12.5 weight:UIFontWeightBlack]; clearNormalBtn.tag=100;
-    [clearNormalBtn addTarget:self action:@selector(cleanGameCacheTap:) forControlEvents:UIControlEventTouchUpInside];
-
-    UIButton *clearMaxBtn=[UIButton buttonWithType:UIButtonTypeSystem];
-    clearMaxBtn.translatesAutoresizingMaskIntoConstraints=NO; clearMaxBtn.backgroundColor=[ZENTheme glassFillHi];
-    clearMaxBtn.layer.cornerRadius=14; clearMaxBtn.layer.borderWidth=1; clearMaxBtn.layer.borderColor=[[ZENTheme success] colorWithAlphaComponent:.72].CGColor;
-    [clearMaxBtn setTitle:@"CLEAR FF MAX CACHE" forState:0]; [clearMaxBtn setTitleColor:[ZENTheme success] forState:0];
-    clearMaxBtn.titleLabel.font=[UIFont systemFontOfSize:12.5 weight:UIFontWeightBlack]; clearMaxBtn.tag=101;
-    [clearMaxBtn addTarget:self action:@selector(cleanGameCacheTap:) forControlEvents:UIControlEventTouchUpInside];
-
-    UIStackView *cacheStack = [[UIStackView alloc] initWithArrangedSubviews:@[_cleanCacheBtn, _cacheStatusLbl, clearNormalBtn, clearMaxBtn]];
-    cacheStack.translatesAutoresizingMaskIntoConstraints = NO;
-    cacheStack.axis = UILayoutConstraintAxisVertical;
-    cacheStack.spacing = 10;
-    cacheStack.alignment = UIStackViewAlignmentFill;
-    cacheStack.layoutMargins = UIEdgeInsetsMake(14, 14, 14, 14);
-    cacheStack.layoutMarginsRelativeArrangement = YES;
-    [cacheCard addSubview:cacheStack];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [cacheStack.topAnchor constraintEqualToAnchor:cacheCard.topAnchor],
-        [cacheStack.bottomAnchor constraintEqualToAnchor:cacheCard.bottomAnchor],
-        [cacheStack.leadingAnchor constraintEqualToAnchor:cacheCard.leadingAnchor],
-        [cacheStack.trailingAnchor constraintEqualToAnchor:cacheCard.trailingAnchor],
-        [_cleanCacheBtn.heightAnchor constraintEqualToConstant:46],
-        [clearNormalBtn.heightAnchor constraintEqualToConstant:46],
-        [clearMaxBtn.heightAnchor constraintEqualToConstant:46],
-        [_cacheSpin.trailingAnchor constraintEqualToAnchor:_cleanCacheBtn.trailingAnchor constant:-14],
-        [_cacheSpin.centerYAnchor constraintEqualToAnchor:_cleanCacheBtn.centerYAnchor],
-    ]];
-    [root addArrangedSubview:[self zenVSpacer:8]];
-
-    // ── NOTIFICATIONS ──────────────────────────────────────────────
-    [root addArrangedSubview:[self zenSectionLabel:@"NOTIFICATIONS"]];
-    UIButton *notifRow = [self zenSettingsActionRowWithIcon:@"bell.badge.fill"
-                                                      title:@"Notifications & Notice"
-                                                     action:@selector(openNotificationsModal)];
-    UIView *notifCard = [self zenGroupedCardWithRows:@[notifRow]];
-    [root addArrangedSubview:notifCard];
-    [root addArrangedSubview:[self zenVSpacer:8]];
-
-    // ── INFORMATION ────────────────────────────────────────────────
-    [root addArrangedSubview:[self zenSectionLabel:@"INFORMATION"]];
-
-    NSString *savedKey = [[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey] ?: @"ACTIVE";
-    NSString *hwid = ZENGetHWID();
-    NSString *hwidShort = [NSString stringWithFormat:@"%@...", [hwid substringToIndex:MIN(12, hwid.length)].uppercaseString];
-    NSString *devStr = [NSString stringWithFormat:@"%@ • iOS %@", [UIDevice currentDevice].model, [UIDevice currentDevice].systemVersion];
-    NSString *tierRawSet = [[NSUserDefaults standardUserDefaults] stringForKey:kKeyTier] ?: @"premium";
-    NSString *tierDisp = tierRawSet.uppercaseString;
-
-    UIButton *channelRow = [self zenSettingsActionRowWithIcon:@"paperplane.fill"
-                                                        title:@"Official Channel"
-                                                       action:@selector(openTG)];
-    UIView *versionRow = [self createAccountRowWithIcon:@"app.badge.fill" title:@"App Version" rightValue:@"v3.0"];
-    [versionRow.heightAnchor constraintEqualToConstant:46].active = YES;
-    UIButton *aboutRow = [self zenSettingsActionRowWithIcon:@"info.circle.fill"
-                                                      title:@"About ZEN"
-                                                     action:@selector(showAboutSettings)];
-    UIView *devRow = [self createAccountRowWithIcon:@"iphone" title:@"Device & OS" rightValue:devStr];
-    [devRow.heightAnchor constraintEqualToConstant:46].active = YES;
-    UIView *hwRow = [self createAccountRowWithIcon:@"cpu" title:@"HWID" rightValue:hwidShort];
-    [hwRow.heightAnchor constraintEqualToConstant:46].active = YES;
-    UIView *keyRow = [self createAccountRowWithIcon:@"key.fill" title:@"License Key" rightValue:savedKey];
-    [keyRow.heightAnchor constraintEqualToConstant:46].active = YES;
-    keyRow.userInteractionEnabled = YES;
-    [keyRow addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(copyLicenseKeyTap:)]];
-    UIView *tierRow = [self createAccountRowWithIcon:@"crown.fill" title:@"License Type" rightValue:tierDisp];
-    [tierRow.heightAnchor constraintEqualToConstant:46].active = YES;
-
-    UIView *infoCard = [self zenGroupedCardWithRows:@[channelRow, versionRow, aboutRow, devRow, hwRow, keyRow, tierRow]];
-    [root addArrangedSubview:infoCard];
+    UILabel *dev = [UILabel new]; dev.translatesAutoresizingMaskIntoConstraints = NO;
+    dev.text = @"DEVELOPER · SHAFAY"; dev.font = [UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightBold];
+    dev.textColor = [ZENTheme silverMute]; dev.textAlignment = NSTextAlignmentCenter;
+    [content addSubview:dev];
 
     [NSLayoutConstraint activateConstraints:@[
         [content.topAnchor constraintEqualToAnchor:sv.topAnchor],
@@ -5563,139 +6090,367 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [content.trailingAnchor constraintEqualToAnchor:sv.trailingAnchor],
         [content.widthAnchor constraintEqualToAnchor:sv.widthAnchor],
 
-        [root.topAnchor constraintEqualToAnchor:content.topAnchor constant:6],
-        [root.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
-        [root.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-        [root.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-18],
-    ]];
+        [big.topAnchor constraintEqualToAnchor:content.topAnchor constant:14],
+        [big.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:2],
+        [sub.topAnchor constraintEqualToAnchor:big.bottomAnchor constant:4],
+        [sub.leadingAnchor constraintEqualToAnchor:big.leadingAnchor],
 
-    [self updateLiveClock];
-    _clockTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(updateLiveClock) userInfo:nil repeats:YES];
+        [navCard.topAnchor constraintEqualToAnchor:sub.bottomAnchor constant:18],
+        [navCard.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [navCard.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+
+        [fxLbl.topAnchor constraintEqualToAnchor:navCard.bottomAnchor constant:22],
+        [fxLbl.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:4],
+        [fxCard.topAnchor constraintEqualToAnchor:fxLbl.bottomAnchor constant:7],
+        [fxCard.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [fxCard.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+
+        [dev.topAnchor constraintEqualToAnchor:fxCard.bottomAnchor constant:24],
+        [dev.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [dev.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [dev.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-18],
+    ]];
     return sv;
 }
 
--(void)updateLiveClock {
-    NSDate *now = [NSDate date];
-    NSCalendar *cal = [NSCalendar currentCalendar];
-    NSDateComponents *dc = [cal components:(NSCalendarUnitHour|NSCalendarUnitMinute|NSCalendarUnitSecond) fromDate:now];
-    CGFloat secA = (dc.second / 60.0) * 2.0 * M_PI;
-    CGFloat minA = ((dc.minute + dc.second / 60.0) / 60.0) * 2.0 * M_PI;
-    CGFloat hrA  = (((dc.hour % 12) + dc.minute / 60.0) / 12.0) * 2.0 * M_PI;
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    _secHand.transform = CATransform3DMakeRotation(secA, 0, 0, 1);
-    _minHand.transform = CATransform3DMakeRotation(minA, 0, 0, 1);
-    _hrHand.transform  = CATransform3DMakeRotation(hrA, 0, 0, 1);
-    [CATransaction commit];
+#pragma mark - Appearance page
 
-    NSString *expRaw = [[NSUserDefaults standardUserDefaults] stringForKey:kKeyExpiresAt] ?: @"";
-    if (!expRaw.length || [expRaw.uppercaseString containsString:@"PERM"] || [expRaw.uppercaseString containsString:@"LIFE"]) {
-        _timerLbl.text = @"LIFETIME";
-        _timerStatusLbl.text = @"● UNLIMITED ACCESS";
-        _timerStatusLbl.textColor = ZENGreen;
-        return;
-    }
-    NSDate *expDate = nil;
-    if ([expRaw doubleValue] > 1000000000) {
-        expDate = [NSDate dateWithTimeIntervalSince1970:[expRaw doubleValue]];
-    } else {
-        NSArray *fmts = @[@"yyyy-MM-dd'T'HH:mm:ss", @"yyyy-MM-dd HH:mm:ss", @"yyyy-MM-dd"];
-        NSDateFormatter *df = [NSDateFormatter new];
-        df.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
-        for (NSString *f in fmts) {
-            df.dateFormat = f;
-            expDate = [df dateFromString:[expRaw substringToIndex:MIN(expRaw.length, f.length)]];
-            if (expDate) break;
-        }
-    }
-    if (!expDate) {
-        _timerLbl.text = expRaw;
-        _timerStatusLbl.text = @"● ACTIVE";
-        _timerStatusLbl.textColor = ZENGreen;
-        return;
-    }
-    NSTimeInterval rem = [expDate timeIntervalSinceDate:now];
-    if (rem <= 0) {
-        _timerLbl.text = @"00:00:00";
-        _timerStatusLbl.text = @"● EXPIRED";
-        _timerStatusLbl.textColor = [ZENTheme danger];
-    } else {
-        NSInteger d = (NSInteger)(rem / 86400);
-        NSInteger h = ((NSInteger)rem % 86400) / 3600;
-        NSInteger m = ((NSInteger)rem % 3600) / 60;
-        NSInteger s = (NSInteger)rem % 60;
-        _timerLbl.text = (d > 0) ? [NSString stringWithFormat:@"%ldd %02ld:%02ld:%02ld", (long)d, (long)h, (long)m, (long)s]
-                                 : [NSString stringWithFormat:@"%02ld:%02ld:%02ld", (long)h, (long)m, (long)s];
-        _timerStatusLbl.text = @"● LIVE COUNTDOWN";
-        _timerStatusLbl.textColor = ZENGreen;
-    }
+-(UIView*)buildAppearancePage {
+    UIScrollView *sv = [UIScrollView new];
+    sv.translatesAutoresizingMaskIntoConstraints = NO;
+    sv.showsVerticalScrollIndicator = NO;
+    UIView *c = [UIView new]; c.translatesAutoresizingMaskIntoConstraints = NO; [sv addSubview:c];
+
+    UILabel *themeLbl = [self zenSectionLabel:@"THEME"];
+    [c addSubview:themeLbl];
+
+    UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[@"Dark", @"Light"]];
+    seg.translatesAutoresizingMaskIntoConstraints = NO;
+    seg.selectedSegmentIndex = [ZENTheme isLightMode] ? 1 : 0;
+    [ZENTheme styleSegmentedControl:seg];
+    [seg addTarget:self action:@selector(appearanceSegmentChanged:) forControlEvents:UIControlEventValueChanged];
+    [c addSubview:seg];
+
+    UILabel *themeNote = [UILabel new]; themeNote.translatesAutoresizingMaskIntoConstraints = NO;
+    themeNote.text = @"Dark is the default. Light uses the same silver glass design system.";
+    themeNote.font = [ZENTheme captionFont]; themeNote.textColor = [ZENTheme silverMute];
+    themeNote.numberOfLines = 0;
+    [c addSubview:themeNote];
+
+    UILabel *fxLbl = [self zenSectionLabel:@"BACKGROUND EFFECTS"];
+    [c addSubview:fxLbl];
+    UIView *fxRow = [self zenSettingsToggleRowWithIcon:@"sparkles" title:@"Moving Silver Stars" on:[self zenEffectsEnabled] tag:9102];
+    UIView *fxCard = [self zenGroupedCardWithRows:@[fxRow]];
+    [c addSubview:fxCard];
+
+    UILabel *note = [UILabel new]; note.translatesAutoresizingMaskIntoConstraints = NO;
+    note.text = @"Effects keep the animated silver starfield visible behind the translucent glass. Turning them off reduces motion and GPU use.";
+    note.font = [ZENTheme captionFont]; note.textColor = [ZENTheme silverMute]; note.numberOfLines = 0;
+    [c addSubview:note];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [c.topAnchor constraintEqualToAnchor:sv.topAnchor], [c.bottomAnchor constraintEqualToAnchor:sv.bottomAnchor],
+        [c.leadingAnchor constraintEqualToAnchor:sv.leadingAnchor], [c.trailingAnchor constraintEqualToAnchor:sv.trailingAnchor],
+        [c.widthAnchor constraintEqualToAnchor:sv.widthAnchor],
+
+        [themeLbl.topAnchor constraintEqualToAnchor:c.topAnchor constant:16],
+        [themeLbl.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4],
+        [seg.topAnchor constraintEqualToAnchor:themeLbl.bottomAnchor constant:8],
+        [seg.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [seg.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [seg.heightAnchor constraintEqualToConstant:40],
+        [themeNote.topAnchor constraintEqualToAnchor:seg.bottomAnchor constant:10],
+        [themeNote.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4],
+        [themeNote.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
+
+        [fxLbl.topAnchor constraintEqualToAnchor:themeNote.bottomAnchor constant:22],
+        [fxLbl.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4],
+        [fxCard.topAnchor constraintEqualToAnchor:fxLbl.bottomAnchor constant:7],
+        [fxCard.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [fxCard.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+
+        [note.topAnchor constraintEqualToAnchor:fxCard.bottomAnchor constant:12],
+        [note.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4],
+        [note.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
+        [note.bottomAnchor constraintLessThanOrEqualToAnchor:c.bottomAnchor constant:-20],
+    ]];
+    return sv;
+}
+-(void)appearanceSegmentChanged:(UISegmentedControl*)seg {
+    [self changeThemeMode:seg.selectedSegmentIndex];
 }
 
-static void ZENShowTopBannerNotification(NSString *title, NSString *body) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        UIWindow *win = nil;
-        for (UIWindowScene *sc in [UIApplication sharedApplication].connectedScenes) {
-            if (sc.activationState == UISceneActivationStateForegroundActive && [sc isKindOfClass:UIWindowScene.class]) {
-                for (UIWindow *w in sc.windows) { if (w.isKeyWindow) { win = w; break; } }
-                if (!win) win = sc.windows.firstObject;
+#pragma mark - Notifications page
+
+-(UIView*)buildNotificationsPage {
+    UIScrollView *sv = [UIScrollView new];
+    sv.translatesAutoresizingMaskIntoConstraints = NO;
+    sv.showsVerticalScrollIndicator = NO;
+    UIView *c = [UIView new]; c.translatesAutoresizingMaskIntoConstraints = NO; [sv addSubview:c];
+
+    BOOL enabled = YES;
+    if ([[NSUserDefaults standardUserDefaults] objectForKey:@"zen_notifications_enabled"])
+        enabled = [[NSUserDefaults standardUserDefaults] boolForKey:@"zen_notifications_enabled"];
+
+    UIView *toggleRow = [UIView new]; toggleRow.translatesAutoresizingMaskIntoConstraints = NO;
+    UIImageView *ic = [UIImageView new]; ic.translatesAutoresizingMaskIntoConstraints = NO;
+    ic.image = [UIImage systemImageNamed:@"bell.badge.fill"]; ic.tintColor = [ZENTheme silver];
+    ic.contentMode = UIViewContentModeScaleAspectFit;
+    [toggleRow addSubview:ic];
+    UILabel *tl = [UILabel new]; tl.translatesAutoresizingMaskIntoConstraints = NO; tl.text = @"Online Notifications";
+    tl.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBold]; tl.textColor = [ZENTheme silverHi];
+    [toggleRow addSubview:tl];
+    UISwitch *sw = [UISwitch new]; sw.translatesAutoresizingMaskIntoConstraints = NO; sw.on = enabled;
+    [ZENTheme styleSwitch:sw];
+    [sw addTarget:self action:@selector(notificationsToggle:) forControlEvents:UIControlEventValueChanged];
+    [toggleRow addSubview:sw];
+    [NSLayoutConstraint activateConstraints:@[
+        [ic.leadingAnchor constraintEqualToAnchor:toggleRow.leadingAnchor constant:16],
+        [ic.centerYAnchor constraintEqualToAnchor:toggleRow.centerYAnchor],
+        [ic.widthAnchor constraintEqualToConstant:19], [ic.heightAnchor constraintEqualToConstant:19],
+        [tl.leadingAnchor constraintEqualToAnchor:ic.trailingAnchor constant:12],
+        [tl.centerYAnchor constraintEqualToAnchor:toggleRow.centerYAnchor],
+        [sw.trailingAnchor constraintEqualToAnchor:toggleRow.trailingAnchor constant:-16],
+        [sw.centerYAnchor constraintEqualToAnchor:toggleRow.centerYAnchor],
+        [tl.trailingAnchor constraintLessThanOrEqualToAnchor:sw.leadingAnchor constant:-10],
+        [toggleRow.heightAnchor constraintEqualToConstant:50],
+    ]];
+    UIView *card = [self zenGroupedCardWithRows:@[toggleRow]];
+    [c addSubview:card];
+
+    UILabel *status = [UILabel new]; status.tag = 7801; status.translatesAutoresizingMaskIntoConstraints = NO;
+    status.text = @"System permission: checking…"; status.font = [ZENTheme captionFont]; status.textColor = [ZENTheme silverMute];
+    status.numberOfLines = 0;
+    [c addSubview:status];
+
+    UIButton *viewAll = [self zenActionButton:@"VIEW ONLINE NOTIFICATIONS" icon:@"tray.full.fill" style:1];
+    [viewAll addTarget:self action:@selector(openNotificationsModal) forControlEvents:UIControlEventTouchUpInside];
+    [c addSubview:viewAll];
+
+    UILabel *note = [UILabel new]; note.translatesAutoresizingMaskIntoConstraints = NO;
+    note.text = @"Notifications are managed from the Shafay dashboard. Turning this off stops in-app delivery of online notices.";
+    note.font = [ZENTheme captionFont]; note.textColor = [ZENTheme silverMute]; note.numberOfLines = 0;
+    [c addSubview:note];
+
+    [[UNUserNotificationCenter currentNotificationCenter] getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UILabel *l = (UILabel*)[c viewWithTag:7801];
+            if (![l isKindOfClass:UILabel.class]) return;
+            switch (settings.authorizationStatus) {
+                case UNAuthorizationStatusAuthorized: l.text = @"System permission: Allowed"; l.textColor = [ZENTheme success]; break;
+                case UNAuthorizationStatusDenied: l.text = @"System permission: Denied — enable in iOS Settings."; l.textColor = [ZENTheme danger]; break;
+                case UNAuthorizationStatusProvisional: l.text = @"System permission: Provisional"; l.textColor = [ZENTheme warning]; break;
+                default: l.text = @"System permission: Not determined"; l.textColor = [ZENTheme silverMute]; break;
             }
-        }
-        if (!win) win = [UIApplication sharedApplication].keyWindow;
-        if (!win) return;
-        CGFloat topInset = win.safeAreaInsets.top > 10 ? win.safeAreaInsets.top + 4 : 18;
-        CGFloat w = win.bounds.size.width - 24;
-        UIView *banner = [[UIView alloc] initWithFrame:CGRectMake(12, -110, w, 74)];
-        banner.backgroundColor = [ZENTheme black12];
-        banner.layer.cornerRadius = 18;
-        banner.layer.borderWidth = 1.0;
-        banner.layer.borderColor = [[ZENTheme silver] colorWithAlphaComponent:0.55].CGColor;
-        banner.layer.shadowColor = UIColor.blackColor.CGColor;
-        banner.layer.shadowOpacity = 0.55;
-        banner.layer.shadowRadius = 14;
-        banner.layer.shadowOffset = CGSizeMake(0, 6);
+        });
+    }];
 
-        UIImageView *ico = [[UIImageView alloc] initWithFrame:CGRectMake(12, 15, 44, 44)];
-        ico.image = ZENLogoImage();
-        ico.contentMode = UIViewContentModeScaleAspectFill;
-        ico.layer.cornerRadius = 11;
-        ico.layer.masksToBounds = YES;
-        [banner addSubview:ico];
+    [NSLayoutConstraint activateConstraints:@[
+        [c.topAnchor constraintEqualToAnchor:sv.topAnchor], [c.bottomAnchor constraintEqualToAnchor:sv.bottomAnchor],
+        [c.leadingAnchor constraintEqualToAnchor:sv.leadingAnchor], [c.trailingAnchor constraintEqualToAnchor:sv.trailingAnchor],
+        [c.widthAnchor constraintEqualToAnchor:sv.widthAnchor],
 
-        UILabel *tL = [[UILabel alloc] initWithFrame:CGRectMake(66, 13, w - 122, 20)];
-        tL.text = title.length ? title : @"ZEN";
-        tL.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
-        tL.textColor = [ZENTheme silverHi];
-        [banner addSubview:tL];
-
-        UILabel *nowL = [[UILabel alloc] initWithFrame:CGRectMake(w - 52, 14, 40, 16)];
-        nowL.text = @"now";
-        nowL.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
-        nowL.textColor = [ZENTheme silverMute];
-        nowL.textAlignment = NSTextAlignmentRight;
-        [banner addSubview:nowL];
-
-        UILabel *bL = [[UILabel alloc] initWithFrame:CGRectMake(66, 33, w - 78, 30)];
-        bL.text = body;
-        bL.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightRegular];
-        bL.textColor = [ZENTheme silverMid];
-        bL.numberOfLines = 2;
-        [banner addSubview:bL];
-
-        [win addSubview:banner];
-        [UIView animateWithDuration:0.42 delay:0 usingSpringWithDamping:0.78 initialSpringVelocity:0.6 options:0 animations:^{
-            banner.frame = CGRectMake(12, topInset, w, 74);
-        } completion:^(BOOL f) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                [UIView animateWithDuration:0.28 animations:^{
-                    banner.frame = CGRectMake(12, -110, w, 74);
-                    banner.alpha = 0;
-                } completion:^(BOOL d){ [banner removeFromSuperview]; }];
-            });
-        }];
-    });
+        [card.topAnchor constraintEqualToAnchor:c.topAnchor constant:16],
+        [card.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [card.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [status.topAnchor constraintEqualToAnchor:card.bottomAnchor constant:12],
+        [status.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:6], [status.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-6],
+        [viewAll.topAnchor constraintEqualToAnchor:status.bottomAnchor constant:18],
+        [viewAll.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [viewAll.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [viewAll.heightAnchor constraintEqualToConstant:52],
+        [note.topAnchor constraintEqualToAnchor:viewAll.bottomAnchor constant:14],
+        [note.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4], [note.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
+        [note.bottomAnchor constraintLessThanOrEqualToAnchor:c.bottomAnchor constant:-20],
+    ]];
+    return sv;
 }
 
-static BOOL ZENShownChannelGate = NO;
+#pragma mark - Official Channel page
+
+-(UIView*)buildChannelPage {
+    UIScrollView *sv = [UIScrollView new];
+    sv.translatesAutoresizingMaskIntoConstraints = NO;
+    sv.showsVerticalScrollIndicator = NO;
+    UIView *c = [UIView new]; c.translatesAutoresizingMaskIntoConstraints = NO; [sv addSubview:c];
+
+    UIView *hero = ZENGlassView(22); hero.translatesAutoresizingMaskIntoConstraints = NO; hero.backgroundColor = [ZENTheme black12];
+    [c addSubview:hero];
+    UIImageView *ic = [UIImageView new]; ic.translatesAutoresizingMaskIntoConstraints = NO;
+    ic.image = [UIImage systemImageNamed:@"paperplane.circle.fill"]; ic.tintColor = [ZENTheme silver];
+    ic.contentMode = UIViewContentModeScaleAspectFit;
+    [hero addSubview:ic];
+    UILabel *t = [UILabel new]; t.translatesAutoresizingMaskIntoConstraints = NO; t.text = @"Official Channel";
+    t.font = [UIFont systemFontOfSize:19 weight:UIFontWeightBlack]; t.textColor = [ZENTheme silverHi]; t.textAlignment = NSTextAlignmentCenter;
+    [hero addSubview:t];
+    UILabel *d = [UILabel new]; d.translatesAutoresizingMaskIntoConstraints = NO;
+    d.text = @"Updates, releases, support and announcements."; d.font = [ZENTheme captionFont]; d.textColor = [ZENTheme silverMute];
+    d.textAlignment = NSTextAlignmentCenter; d.numberOfLines = 0;
+    [hero addSubview:d];
+    UIButton *open = [self zenActionButton:@"OPEN CHANNEL" icon:@"arrow.up.right.square.fill" style:0];
+    [open addTarget:self action:@selector(openOfficialChannel) forControlEvents:UIControlEventTouchUpInside];
+    [hero addSubview:open];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [c.topAnchor constraintEqualToAnchor:sv.topAnchor], [c.bottomAnchor constraintEqualToAnchor:sv.bottomAnchor],
+        [c.leadingAnchor constraintEqualToAnchor:sv.leadingAnchor], [c.trailingAnchor constraintEqualToAnchor:sv.trailingAnchor],
+        [c.widthAnchor constraintEqualToAnchor:sv.widthAnchor],
+        [hero.topAnchor constraintEqualToAnchor:c.topAnchor constant:24],
+        [hero.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [hero.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [ic.topAnchor constraintEqualToAnchor:hero.topAnchor constant:26], [ic.centerXAnchor constraintEqualToAnchor:hero.centerXAnchor],
+        [ic.widthAnchor constraintEqualToConstant:64], [ic.heightAnchor constraintEqualToConstant:64],
+        [t.topAnchor constraintEqualToAnchor:ic.bottomAnchor constant:14], [t.leadingAnchor constraintEqualToAnchor:hero.leadingAnchor constant:16], [t.trailingAnchor constraintEqualToAnchor:hero.trailingAnchor constant:-16],
+        [d.topAnchor constraintEqualToAnchor:t.bottomAnchor constant:6], [d.leadingAnchor constraintEqualToAnchor:hero.leadingAnchor constant:24], [d.trailingAnchor constraintEqualToAnchor:hero.trailingAnchor constant:-24],
+        [open.topAnchor constraintEqualToAnchor:d.bottomAnchor constant:20], [open.leadingAnchor constraintEqualToAnchor:hero.leadingAnchor constant:18], [open.trailingAnchor constraintEqualToAnchor:hero.trailingAnchor constant:-18], [open.heightAnchor constraintEqualToConstant:52],
+        [open.bottomAnchor constraintEqualToAnchor:hero.bottomAnchor constant:-22],
+        [hero.bottomAnchor constraintLessThanOrEqualToAnchor:c.bottomAnchor constant:-20],
+    ]];
+    return sv;
+}
+
+#pragma mark - About page
+
+-(UIView*)buildAboutPage {
+    UIScrollView *sv = [UIScrollView new];
+    sv.translatesAutoresizingMaskIntoConstraints = NO;
+    sv.showsVerticalScrollIndicator = NO;
+    UIView *c = [UIView new]; c.translatesAutoresizingMaskIntoConstraints = NO; [sv addSubview:c];
+
+    UIImageView *logo = [[UIImageView alloc] initWithImage:ZENLogoImage()];
+    logo.translatesAutoresizingMaskIntoConstraints = NO; logo.contentMode = UIViewContentModeScaleAspectFill;
+    logo.layer.cornerRadius = 26; logo.layer.masksToBounds = YES;
+    logo.layer.borderWidth = 1.2; logo.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
+    [c addSubview:logo];
+
+    UILabel *name = [UILabel new]; name.translatesAutoresizingMaskIntoConstraints = NO; name.text = @"ZEN";
+    name.font = [UIFont systemFontOfSize:28 weight:UIFontWeightHeavy]; name.textColor = [ZENTheme silverHi];
+    [c addSubview:name];
+    NSString *ver = _cfg.version.length ? _cfg.version : @"3.0";
+    UILabel *verL = [UILabel new]; verL.translatesAutoresizingMaskIntoConstraints = NO;
+    verL.text = [NSString stringWithFormat:@"Version %@", ver];
+    verL.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightBold]; verL.textColor = [ZENTheme silverMute];
+    [c addSubview:verL];
+
+    UIView *card = ZENGlassView(18); card.translatesAutoresizingMaskIntoConstraints = NO; card.backgroundColor = [ZENTheme black12];
+    [c addSubview:card];
+    UILabel *dCap = [UILabel new]; dCap.translatesAutoresizingMaskIntoConstraints = NO; dCap.text = @"DEVELOPER";
+    dCap.font = [UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightBold]; dCap.textColor = [ZENTheme silverMute];
+    [card addSubview:dCap];
+    UILabel *dName = [UILabel new]; dName.translatesAutoresizingMaskIntoConstraints = NO; dName.text = @"Shafay";
+    dName.font = [UIFont systemFontOfSize:20 weight:UIFontWeightBlack]; dName.textColor = [ZENTheme silverHi];
+    [card addSubview:dName];
+    UILabel *about = [UILabel new]; about.translatesAutoresizingMaskIntoConstraints = NO;
+    about.text = @"Premium game enhancement client with online-managed games, categories and functions. Pure deep black, polished silver and iOS-style translucent glass.";
+    about.font = [ZENTheme bodyFont]; about.textColor = [ZENTheme silverMid]; about.numberOfLines = 0;
+    [card addSubview:about];
+
+    UIButton *channel = [self zenActionButton:@"OFFICIAL CHANNEL" icon:@"paperplane.fill" style:1];
+    [channel addTarget:self action:@selector(openOfficialChannel) forControlEvents:UIControlEventTouchUpInside];
+    [c addSubview:channel];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [c.topAnchor constraintEqualToAnchor:sv.topAnchor], [c.bottomAnchor constraintEqualToAnchor:sv.bottomAnchor],
+        [c.leadingAnchor constraintEqualToAnchor:sv.leadingAnchor], [c.trailingAnchor constraintEqualToAnchor:sv.trailingAnchor],
+        [c.widthAnchor constraintEqualToAnchor:sv.widthAnchor],
+
+        [logo.topAnchor constraintEqualToAnchor:c.topAnchor constant:26], [logo.centerXAnchor constraintEqualToAnchor:c.centerXAnchor],
+        [logo.widthAnchor constraintEqualToConstant:84], [logo.heightAnchor constraintEqualToConstant:84],
+        [name.topAnchor constraintEqualToAnchor:logo.bottomAnchor constant:14], [name.centerXAnchor constraintEqualToAnchor:c.centerXAnchor],
+        [verL.topAnchor constraintEqualToAnchor:name.bottomAnchor constant:5], [verL.centerXAnchor constraintEqualToAnchor:c.centerXAnchor],
+
+        [card.topAnchor constraintEqualToAnchor:verL.bottomAnchor constant:22],
+        [card.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [card.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [dCap.topAnchor constraintEqualToAnchor:card.topAnchor constant:16], [dCap.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16],
+        [dName.topAnchor constraintEqualToAnchor:dCap.bottomAnchor constant:4], [dName.leadingAnchor constraintEqualToAnchor:dCap.leadingAnchor],
+        [about.topAnchor constraintEqualToAnchor:dName.bottomAnchor constant:10], [about.leadingAnchor constraintEqualToAnchor:dName.leadingAnchor],
+        [about.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16],
+        [about.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-16],
+
+        [channel.topAnchor constraintEqualToAnchor:card.bottomAnchor constant:18],
+        [channel.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [channel.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [channel.heightAnchor constraintEqualToConstant:52],
+        [channel.bottomAnchor constraintEqualToAnchor:c.bottomAnchor constant:-20],
+    ]];
+    return sv;
+}
+
+#pragma mark - Clear Caches page
+
+-(UIView*)buildCachePage {
+    UIScrollView *sv = [UIScrollView new];
+    sv.translatesAutoresizingMaskIntoConstraints = NO;
+    sv.showsVerticalScrollIndicator = NO;
+    UIView *c = [UIView new]; c.translatesAutoresizingMaskIntoConstraints = NO; [sv addSubview:c];
+
+    UILabel *note = [UILabel new]; note.translatesAutoresizingMaskIntoConstraints = NO;
+    note.text = @"Remove downloaded game cache for the selected client. This does not affect your license or injected files.";
+    note.font = [ZENTheme captionFont]; note.textColor = [ZENTheme silverMute]; note.numberOfLines = 0;
+    [c addSubview:note];
+
+    _cleanCacheBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    _cleanCacheBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    _cleanCacheBtn.backgroundColor = [ZENTheme glassFillHi];
+    _cleanCacheBtn.layer.cornerRadius = 14; _cleanCacheBtn.layer.borderWidth = 1.1;
+    _cleanCacheBtn.layer.borderColor = [ZENTheme hairlineStrong].CGColor;
+    [_cleanCacheBtn setTitleColor:[ZENTheme silverHi] forState:0];
+    _cleanCacheBtn.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightBlack];
+    [_cleanCacheBtn addTarget:self action:@selector(cleanGameCacheTap:) forControlEvents:UIControlEventTouchUpInside];
+    [c addSubview:_cleanCacheBtn];
+
+    _cacheSpin = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+    _cacheSpin.translatesAutoresizingMaskIntoConstraints = NO; _cacheSpin.hidesWhenStopped = YES;
+    [_cleanCacheBtn addSubview:_cacheSpin];
+
+    _cacheStatusLbl = [UILabel new]; _cacheStatusLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    _cacheStatusLbl.text = @"Ready to clean cache"; _cacheStatusLbl.font = [ZENTheme captionFont];
+    _cacheStatusLbl.textColor = [ZENTheme silverMid]; _cacheStatusLbl.numberOfLines = 0;
+    [c addSubview:_cacheStatusLbl];
+
+    UIButton *n = [UIButton buttonWithType:UIButtonTypeSystem];
+    n.translatesAutoresizingMaskIntoConstraints = NO; n.backgroundColor = [ZENTheme glassFillHi];
+    n.layer.cornerRadius = 14; n.layer.borderWidth = 1;
+    n.layer.borderColor = [[ZENTheme success] colorWithAlphaComponent:.72].CGColor;
+    [n setTitle:@"CLEAR FF NORMAL CACHE" forState:0]; [n setTitleColor:[ZENTheme success] forState:0];
+    n.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightBlack]; n.tag = 100;
+    [n addTarget:self action:@selector(cleanGameCacheTap:) forControlEvents:UIControlEventTouchUpInside];
+    [c addSubview:n];
+
+    UIButton *m = [UIButton buttonWithType:UIButtonTypeSystem];
+    m.translatesAutoresizingMaskIntoConstraints = NO; m.backgroundColor = [ZENTheme glassFillHi];
+    m.layer.cornerRadius = 14; m.layer.borderWidth = 1;
+    m.layer.borderColor = [[ZENTheme success] colorWithAlphaComponent:.72].CGColor;
+    [m setTitle:@"CLEAR FF MAX CACHE" forState:0]; [m setTitleColor:[ZENTheme success] forState:0];
+    m.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightBlack]; m.tag = 101;
+    [m addTarget:self action:@selector(cleanGameCacheTap:) forControlEvents:UIControlEventTouchUpInside];
+    [c addSubview:m];
+
+    [self refreshModeLabels];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [c.topAnchor constraintEqualToAnchor:sv.topAnchor], [c.bottomAnchor constraintEqualToAnchor:sv.bottomAnchor],
+        [c.leadingAnchor constraintEqualToAnchor:sv.leadingAnchor], [c.trailingAnchor constraintEqualToAnchor:sv.trailingAnchor],
+        [c.widthAnchor constraintEqualToAnchor:sv.widthAnchor],
+
+        [note.topAnchor constraintEqualToAnchor:c.topAnchor constant:16],
+        [note.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4], [note.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
+
+        [_cleanCacheBtn.topAnchor constraintEqualToAnchor:note.bottomAnchor constant:16],
+        [_cleanCacheBtn.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [_cleanCacheBtn.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [_cleanCacheBtn.heightAnchor constraintEqualToConstant:48],
+        [_cacheSpin.trailingAnchor constraintEqualToAnchor:_cleanCacheBtn.trailingAnchor constant:-14],
+        [_cacheSpin.centerYAnchor constraintEqualToAnchor:_cleanCacheBtn.centerYAnchor],
+
+        [_cacheStatusLbl.topAnchor constraintEqualToAnchor:_cleanCacheBtn.bottomAnchor constant:8],
+        [_cacheStatusLbl.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4],
+        [_cacheStatusLbl.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
+
+        [n.topAnchor constraintEqualToAnchor:_cacheStatusLbl.bottomAnchor constant:16],
+        [n.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [n.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [n.heightAnchor constraintEqualToConstant:48],
+        [m.topAnchor constraintEqualToAnchor:n.bottomAnchor constant:10],
+        [m.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [m.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [m.heightAnchor constraintEqualToConstant:48],
+        [m.bottomAnchor constraintLessThanOrEqualToAnchor:c.bottomAnchor constant:-20],
+    ]];
+    return sv;
+}
+
 -(void)processNotificationsAndNotice:(ZENConfig*)c {
     if (c.channelGateEnabled && !ZENShownChannelGate && ![self.view viewWithTag:9899]) {
         ZENShownChannelGate = YES;
@@ -5712,7 +6467,10 @@ static BOOL ZENShownChannelGate = NO;
         objc_setAssociatedObject(self, "JesterNoticeShown", c.notice, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [self showNoticeModalWithTitle:@"NOTICE" body:c.notice];
     }
-    if (c.notifications.count > 0) {
+    BOOL zenNotifEnabled = YES;
+    if ([[NSUserDefaults standardUserDefaults] objectForKey:@"zen_notifications_enabled"])
+        zenNotifEnabled = [[NSUserDefaults standardUserDefaults] boolForKey:@"zen_notifications_enabled"];
+    if (zenNotifEnabled && c.notifications.count > 0) {
         UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
         void (^scheduleBlock)(BOOL) = ^(BOOL canSystemBanner) {
             NSMutableArray *seen = [[[NSUserDefaults standardUserDefaults] arrayForKey:@"jester_seen_notifs"] mutableCopy] ?: [NSMutableArray array];

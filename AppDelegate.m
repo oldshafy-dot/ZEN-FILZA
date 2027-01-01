@@ -74,8 +74,10 @@ static NSString *const kJesterBgTaskId = @"com.zen.proxy.refresh";
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.window.backgroundColor = bg;
     if (@available(iOS 13.0, *)) {
-        // Forces dark material for system controls (alerts, menus, keyboards).
-        self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        // Theme is Dark by default; the in-app Appearance page can switch to the
+        // Light silver-glass palette (persisted via zen_theme_light).
+        self.window.overrideUserInterfaceStyle = [ZENTheme isLightMode]
+            ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
     }
     self.window.tintColor = [ZENTheme silver];
     ZENInjectorVC *vc = [[ZENInjectorVC alloc] init];

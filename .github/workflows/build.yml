@@ -67,7 +67,7 @@ jobs:
           $CC -target arm64-apple-ios15.0 -isysroot "$SDK" -fuse-ld=lld -Wl,-w \
             -framework UIKit -framework Foundation -framework CoreFoundation -framework CoreMedia \
             -framework Security -framework QuartzCore -framework AVFoundation -framework CFNetwork -framework UserNotifications \
-            -framework AudioToolbox -framework ImageIO -framework CoreGraphics -framework UniformTypeIdentifiers -framework BackgroundTasks \
+            -framework AudioToolbox -framework ImageIO -framework CoreGraphics -framework UniformTypeIdentifiers -framework BackgroundTasks -framework PhotosUI \
             -lz -lcompression -lsqlite3 \
             -o ZENInjector "${OBJS[@]}"
           mkdir -p Payload/ZENInjector.app
