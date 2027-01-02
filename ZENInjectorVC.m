@@ -1081,7 +1081,7 @@ static UIImage* ZENFixOrientation(UIImage* src) {
 @property UILabel*statusLbl;
 @end
 @implementation ZENSlotCell {
-    UILabel *_num, *_name, *_desc, *_onOffLbl;
+    UILabel *_num, *_name, *_desc;
     UIImageView *_aimIcon, *_customIcon;
     UIView *_card, *_accentStrip, *_numBadge;
     BOOL _locked;
@@ -1158,14 +1158,6 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     [self.sw addTarget:self action:@selector(swCh:) forControlEvents:UIControlEventValueChanged];
     [_card addSubview:self.sw];
 
-    _onOffLbl = [UILabel new];
-    _onOffLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    _onOffLbl.text = @"OFF";
-    _onOffLbl.font = [UIFont monospacedSystemFontOfSize:8.5 weight:UIFontWeightBold];
-    _onOffLbl.textColor = [ZENTheme silverMute];
-    _onOffLbl.textAlignment = NSTextAlignmentCenter;
-    [_card addSubview:_onOffLbl];
-
     [NSLayoutConstraint activateConstraints:@[
         [_card.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:6],
         [_card.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-6],
@@ -1203,9 +1195,6 @@ static UIImage* ZENFixOrientation(UIImage* src) {
         [self.sw.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor],
         [self.sw.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-16],
 
-        [_onOffLbl.topAnchor constraintEqualToAnchor:self.sw.bottomAnchor constant:-1],
-        [_onOffLbl.centerXAnchor constraintEqualToAnchor:self.sw.centerXAnchor],
-        [_onOffLbl.widthAnchor constraintEqualToConstant:52],
     ]];
     return self;
 }
@@ -1262,7 +1251,6 @@ static UIImage* ZENFixOrientation(UIImage* src) {
 }
 -(void)setToggleOn:(BOOL)on {
     self.sw.on = on;
-    _onOffLbl.text = on ? @"ON" : (self.sw.enabled ? @"OFF" : @"LOCKED");
     if (on) {
         _onOffLbl.textColor = ZENGreen;
         _accentStrip.hidden = YES;
@@ -1285,8 +1273,6 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     _busy = busy;
     self.sw.enabled = !_locked && !busy;
     self.sw.alpha = _locked ? 0.30 : (busy ? 0.55 : 1.0);
-    _onOffLbl.alpha = busy ? 0.55 : 1.0;
-    if (!busy && !self.sw.isOn) _onOffLbl.text = _locked ? @"LOCKED" : @"OFF";
 }
 -(void)setStatus:(NSString*)st color:(UIColor*)c {
     self.statusLbl.text = st;
@@ -1307,7 +1293,7 @@ static UIImage* ZENFixOrientation(UIImage* src) {
 @property UILabel*statusLbl;
 @end
 @implementation ZENPhotoCell {
-    UILabel *_name, *_desc, *_num, *_onOffLbl;
+    UILabel *_name, *_desc, *_num;
     UIImageView *_photo;
     UIView *_card;
     BOOL _locked;
@@ -1380,9 +1366,6 @@ static UIImage* ZENFixOrientation(UIImage* src) {
         [self.statusLbl.trailingAnchor constraintEqualToAnchor:self.sw.leadingAnchor constant:-8],
         [self.sw.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-16],
         [self.sw.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor],
-        [_onOffLbl.topAnchor constraintEqualToAnchor:self.sw.bottomAnchor constant:-3],
-        [_onOffLbl.centerXAnchor constraintEqualToAnchor:self.sw.centerXAnchor],
-        [_onOffLbl.widthAnchor constraintEqualToConstant:52],
         [_photo.topAnchor constraintEqualToAnchor:self.statusLbl.bottomAnchor constant:8],
         [_photo.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:12],
         [_photo.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-12],
@@ -1424,7 +1407,6 @@ static UIImage* ZENFixOrientation(UIImage* src) {
 }
 -(void)setToggleOn:(BOOL)on {
     self.sw.on = on;
-    _onOffLbl.text = on ? @"ON" : (self.sw.enabled ? @"OFF" : @"LOCKED");
     if (on) {
         _onOffLbl.textColor = ZENGreen;
         _card.layer.borderColor = [ZENGreen colorWithAlphaComponent:0.45].CGColor;
@@ -1439,8 +1421,6 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     _busy = busy;
     self.sw.enabled = !_locked && !busy;
     self.sw.alpha = _locked ? 0.35 : (busy ? 0.55 : 1.0);
-    _onOffLbl.alpha = busy ? 0.55 : 1.0;
-    if (!busy && !self.sw.isOn) _onOffLbl.text = _locked ? @"LOCKED" : @"OFF";
 }
 -(void)setStatus:(NSString*)st color:(UIColor*)c {
     self.statusLbl.text = st;
@@ -1708,11 +1688,17 @@ static NSURL *ZENBackgroundVideoURL(void) {
 static void ZENAddModernBackground(UIView *view) {
     if (!view) return;
 
-    // Full-screen black base with a looping local video behind every translucent UI layer.
-    view.backgroundColor = [ZENTheme black00];
+    // Dark mode uses the single full-screen cinematic video.
+    // Light mode is a completely clean pure-white background with NO video.
+    view.backgroundColor = [ZENTheme isLightMode] ? UIColor.whiteColor : [ZENTheme black00];
 
     UIView *oldVideo = [view viewWithTag:7710];
     if (oldVideo) [oldVideo removeFromSuperview];
+
+    UIView *oldDots = [view viewWithTag:7711];
+    if (oldDots) [oldDots removeFromSuperview];
+
+    if ([ZENTheme isLightMode]) return;
 
     ZENBackgroundVideoView *video = [[ZENBackgroundVideoView alloc] initWithFrame:view.bounds];
     video.tag = 7710;
@@ -5982,7 +5968,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     // ── Sub-page detail overlay (Profile / License / Device / Settings pages) ──
     _detailView = [UIView new];
     _detailView.translatesAutoresizingMaskIntoConstraints = NO;
-    _detailView.backgroundColor = [ZENTheme black05];
+    _detailView.backgroundColor = UIColor.clearColor;
     _detailView.hidden = YES;
     _detailView.clipsToBounds = YES;
     [self.view addSubview:_detailView];
@@ -6130,9 +6116,9 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [_accountContainer.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-14],
         [_accountContainer.bottomAnchor constraintEqualToAnchor:tabBar.topAnchor constant:-10],
 
-        [_detailView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:6],
-        [_detailView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:12],
-        [_detailView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-12],
+        [_detailView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [_detailView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [_detailView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [_detailView.bottomAnchor constraintEqualToAnchor:tabBar.topAnchor constant:-10],
 
         [_detailBack.leadingAnchor constraintEqualToAnchor:_detailView.leadingAnchor constant:8],
