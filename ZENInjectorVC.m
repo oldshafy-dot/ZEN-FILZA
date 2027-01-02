@@ -1356,10 +1356,9 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     _photo.translatesAutoresizingMaskIntoConstraints = NO;
     _photo.contentMode = UIViewContentModeScaleAspectFit;
     _photo.clipsToBounds = YES;
-    _photo.layer.cornerRadius = 14;
-    _photo.layer.borderWidth = 1;
-    _photo.layer.borderColor = [ZENTheme hairlineSoft].CGColor;
-    _photo.backgroundColor = [ZENTheme black12];
+    _photo.layer.cornerRadius = 0;
+    _photo.layer.borderWidth = 0;
+    _photo.backgroundColor = UIColor.clearColor;
     [_card addSubview:_photo];
     [NSLayoutConstraint activateConstraints:@[
         [_card.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:4],
