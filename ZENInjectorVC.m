@@ -1243,7 +1243,7 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     _card.layer.cornerRadius = 20;
     _card.layer.shadowColor = [UIColor blackColor].CGColor;
     _card.layer.shadowRadius = 16;
-    _card.layer.shadowOpacity = s.locked ? 0.20 : 0.42;
+    _card.layer.shadowOpacity = [ZENTheme isLightMode] ? 0.0 : (s.locked ? 0.20 : 0.42);
     _card.layer.shadowOffset = CGSizeMake(0, 8);
 
     _name.textColor = s.locked ? [ZENTheme silverMute] : [ZENTheme silverHi];
@@ -3862,7 +3862,9 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     _detailTitle.text = title ?: @"";
     _detailView.hidden = NO;
     _detailView.alpha = 0;
+    // Detail pages are standalone screens; never allow Account/Home content to bleed through.
     [self.view bringSubviewToFront:_detailView];
+    _detailView.userInteractionEnabled = YES;
     [UIView animateWithDuration:0.24 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
         self->_detailView.alpha = 1;
     } completion:nil];
@@ -5955,7 +5957,9 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     // ── Sub-page detail overlay (Profile / License / Device / Settings pages) ──
     _detailView = [UIView new];
     _detailView.translatesAutoresizingMaskIntoConstraints = NO;
-    _detailView.backgroundColor = UIColor.clearColor;
+    _detailView.backgroundColor = [ZENTheme isLightMode]
+        ? UIColor.whiteColor
+        : [UIColor colorWithWhite:0.0 alpha:0.94];
     _detailView.hidden = YES;
     _detailView.clipsToBounds = YES;
     [self.view addSubview:_detailView];
