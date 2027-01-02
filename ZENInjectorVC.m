@@ -6030,9 +6030,10 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     _detailView.clipsToBounds = YES;
     [self.view addSubview:_detailView];
 
-    // Detail pages (Profile / License / Device / Settings) use the same
-    // cinematic video background instead of the legacy starfield.
-    ZENAddModernBackground(_detailView);
+    // Detail pages share the MAIN screen's single cinematic background.
+    // Do not create a second video player here; otherwise the border/center
+    // can show different video frames. The transparent overlay lets the
+    // existing main background video remain visible as one continuous screen.
 
     _detailBack = [UIButton buttonWithType:UIButtonTypeSystem];
     _detailBack.translatesAutoresizingMaskIntoConstraints = NO;
