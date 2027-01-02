@@ -6,7 +6,7 @@
 #import <CommonCrypto/CommonDigest.h>
 
 #define YOUR_SERVER_URL @"https://api.shafay.site"
-#define ZEN_APP_ID @"zen"
+#define ZEN_APP_ID @"zenv1"
 
 static inline NSString *ZENServerBaseURL(void) {
     return YOUR_SERVER_URL;
