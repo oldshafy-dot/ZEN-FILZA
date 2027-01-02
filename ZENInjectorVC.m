@@ -1174,8 +1174,8 @@ static UIImage* ZENFixOrientation(UIImage* src) {
 
         [_numBadge.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:18],
         [_numBadge.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor],
-        [_numBadge.widthAnchor constraintEqualToConstant:34],
-        [_numBadge.heightAnchor constraintEqualToConstant:34],
+        [_numBadge.widthAnchor constraintEqualToConstant:48],
+        [_numBadge.heightAnchor constraintEqualToConstant:48],
         [_num.centerXAnchor constraintEqualToAnchor:_numBadge.centerXAnchor],
         [_aimIcon.centerXAnchor constraintEqualToAnchor:_numBadge.centerXAnchor],
         [_aimIcon.centerYAnchor constraintEqualToAnchor:_numBadge.centerYAnchor],
@@ -1201,7 +1201,7 @@ static UIImage* ZENFixOrientation(UIImage* src) {
         [self.statusLbl.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-11],
 
         [self.sw.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor],
-        [self.sw.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-12],
+        [self.sw.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-16],
 
         [_onOffLbl.topAnchor constraintEqualToAnchor:self.sw.bottomAnchor constant:-1],
         [_onOffLbl.centerXAnchor constraintEqualToAnchor:self.sw.centerXAnchor],
@@ -1266,15 +1266,17 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     if (on) {
         _onOffLbl.textColor = ZENGreen;
         _accentStrip.hidden = YES;
-        _numBadge.backgroundColor = [ZENGreen colorWithAlphaComponent:0.16];
-        _numBadge.layer.borderColor = [ZENGreen colorWithAlphaComponent:0.60].CGColor;
+        _numBadge.backgroundColor = UIColor.clearColor;
+        _numBadge.layer.borderWidth = 0;
+        _numBadge.layer.borderColor = UIColor.clearColor.CGColor;
         _aimIcon.tintColor = ZENGreen;
         _card.layer.borderColor = [ZENGreen colorWithAlphaComponent:0.45].CGColor;
     } else {
         _onOffLbl.textColor = _locked ? [ZENTheme danger] : [ZENTheme silverMute];
         _accentStrip.hidden = YES;
-        _numBadge.backgroundColor = _locked ? [UIColor colorWithWhite:1 alpha:0.04] : [UIColor colorWithWhite:1 alpha:0.12];
-        _numBadge.layer.borderColor = (_locked ? [ZENTheme hairlineSoft] : [ZENTheme hairlineStrong]).CGColor;
+        _numBadge.backgroundColor = UIColor.clearColor;
+        _numBadge.layer.borderWidth = 0;
+        _numBadge.layer.borderColor = UIColor.clearColor.CGColor;
         _aimIcon.tintColor = _locked ? [ZENTheme silverMute] : [ZENTheme silver];
         _card.layer.borderColor = (_locked ? [ZENTheme hairlineSoft] : [ZENTheme hairline]).CGColor;
     }
