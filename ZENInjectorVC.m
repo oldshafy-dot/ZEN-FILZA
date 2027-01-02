@@ -1099,16 +1099,16 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     [ZENTheme applyGlassCardToView:_card radius:20];
     [self.contentView addSubview:_card];
 
+    // No decorative left strip: the function icon is the only leading accent.
     _accentStrip = [UIView new];
     _accentStrip.translatesAutoresizingMaskIntoConstraints = NO;
-    _accentStrip.layer.cornerRadius = 2;
-    _accentStrip.clipsToBounds = YES;
-    [_card addSubview:_accentStrip];
+    _accentStrip.hidden = YES;
 
     _numBadge = [UIView new];
     _numBadge.translatesAutoresizingMaskIntoConstraints = NO;
-    _numBadge.layer.cornerRadius = 11;
-    _numBadge.layer.borderWidth = 1.0;
+    _numBadge.layer.cornerRadius = 0;
+    _numBadge.layer.borderWidth = 0;
+    _numBadge.backgroundColor = UIColor.clearColor;
     [_card addSubview:_numBadge];
 
     _num = [UILabel new];
@@ -1126,7 +1126,7 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     _customIcon.translatesAutoresizingMaskIntoConstraints = NO;
     _customIcon.contentMode = UIViewContentModeScaleAspectFit;
     _customIcon.clipsToBounds = YES;
-    _customIcon.layer.cornerRadius = 9;
+    _customIcon.layer.cornerRadius = 0;
     _customIcon.backgroundColor = UIColor.clearColor;
     _customIcon.hidden = YES;
     [_numBadge addSubview:_customIcon];
@@ -1136,13 +1136,7 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     _name.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
     _name.textColor = [ZENTheme silverHi];
     [_card addSubview:_name];
-    UIImageView *slotLogo = [UIImageView new];
-    slotLogo.translatesAutoresizingMaskIntoConstraints = NO;
-    slotLogo.image = ZENLogoImage();
-    slotLogo.contentMode = UIViewContentModeScaleAspectFit;
-    slotLogo.alpha = .10;
-    slotLogo.tag = 7788;
-    [_card addSubview:slotLogo];
+    // Do not place the ZEN logo inside every function banner.
 
     _desc = [UILabel new];
     _desc.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1178,36 +1172,27 @@ static UIImage* ZENFixOrientation(UIImage* src) {
         [_card.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:2],
         [_card.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-2],
 
-        [_accentStrip.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:8],
-        [_accentStrip.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor],
-        [_accentStrip.widthAnchor constraintEqualToConstant:3.5],
-        [_accentStrip.heightAnchor constraintEqualToAnchor:_card.heightAnchor multiplier:0.60],
-
-        [_numBadge.leadingAnchor constraintEqualToAnchor:_accentStrip.trailingAnchor constant:11],
+        [_numBadge.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:18],
         [_numBadge.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor],
         [_numBadge.widthAnchor constraintEqualToConstant:34],
         [_numBadge.heightAnchor constraintEqualToConstant:34],
         [_num.centerXAnchor constraintEqualToAnchor:_numBadge.centerXAnchor],
         [_aimIcon.centerXAnchor constraintEqualToAnchor:_numBadge.centerXAnchor],
         [_aimIcon.centerYAnchor constraintEqualToAnchor:_numBadge.centerYAnchor],
-        [_aimIcon.widthAnchor constraintEqualToConstant:22],
-        [_aimIcon.heightAnchor constraintEqualToConstant:22],
+        [_aimIcon.widthAnchor constraintEqualToConstant:42],
+        [_aimIcon.heightAnchor constraintEqualToConstant:42],
         [_num.centerYAnchor constraintEqualToAnchor:_numBadge.centerYAnchor],
         [_customIcon.centerXAnchor constraintEqualToAnchor:_numBadge.centerXAnchor],
         [_customIcon.centerYAnchor constraintEqualToAnchor:_numBadge.centerYAnchor],
-        [_customIcon.widthAnchor constraintEqualToConstant:38],
-        [_customIcon.heightAnchor constraintEqualToConstant:38],
+        [_customIcon.widthAnchor constraintEqualToConstant:44],
+        [_customIcon.heightAnchor constraintEqualToConstant:44],
 
         [_name.leadingAnchor constraintEqualToAnchor:_numBadge.trailingAnchor constant:12],
         [_name.topAnchor constraintEqualToAnchor:_card.topAnchor constant:13],
         [_name.trailingAnchor constraintEqualToAnchor:self.sw.leadingAnchor constant:-10],
 
         [_desc.leadingAnchor constraintEqualToAnchor:_name.leadingAnchor],
-        [slotLogo.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-82],
-        [slotLogo.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor],
-        [slotLogo.widthAnchor constraintEqualToConstant:74],
-        [slotLogo.heightAnchor constraintEqualToConstant:74],
-        [_desc.topAnchor constraintEqualToAnchor:_name.bottomAnchor constant:2],
+         [_desc.topAnchor constraintEqualToAnchor:_name.bottomAnchor constant:2],
         [_desc.trailingAnchor constraintEqualToAnchor:self.sw.leadingAnchor constant:-10],
 
         [self.statusLbl.leadingAnchor constraintEqualToAnchor:_name.leadingAnchor],
@@ -1215,7 +1200,7 @@ static UIImage* ZENFixOrientation(UIImage* src) {
         [self.statusLbl.trailingAnchor constraintEqualToAnchor:self.sw.leadingAnchor constant:-10],
         [self.statusLbl.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-11],
 
-        [self.sw.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor constant:-7],
+        [self.sw.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor],
         [self.sw.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-12],
 
         [_onOffLbl.topAnchor constraintEqualToAnchor:self.sw.bottomAnchor constant:-1],
@@ -1261,7 +1246,7 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     self.statusLbl.font = [UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightBold];
     self.statusLbl.textColor = s.locked ? [ZENTheme danger] : [ZENTheme silverMid];
 
-    _accentStrip.hidden = NO;
+    _accentStrip.hidden = YES;
     [self setToggleOn:NO];
 
     _card.backgroundColor = UIColor.clearColor;
@@ -1280,22 +1265,14 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     _onOffLbl.text = on ? @"ON" : (self.sw.enabled ? @"OFF" : @"LOCKED");
     if (on) {
         _onOffLbl.textColor = ZENGreen;
-        _accentStrip.backgroundColor = ZENGreen;
-        _accentStrip.layer.shadowColor = ZENGreen.CGColor;
-        _accentStrip.layer.shadowRadius = 7;
-        _accentStrip.layer.shadowOpacity = 0.75;
-        _accentStrip.layer.shadowOffset = CGSizeZero;
+        _accentStrip.hidden = YES;
         _numBadge.backgroundColor = [ZENGreen colorWithAlphaComponent:0.16];
         _numBadge.layer.borderColor = [ZENGreen colorWithAlphaComponent:0.60].CGColor;
         _aimIcon.tintColor = ZENGreen;
         _card.layer.borderColor = [ZENGreen colorWithAlphaComponent:0.45].CGColor;
     } else {
         _onOffLbl.textColor = _locked ? [ZENTheme danger] : [ZENTheme silverMute];
-        _accentStrip.backgroundColor = _locked ? [UIColor colorWithWhite:0.45 alpha:0.30] : [ZENTheme silver];
-        _accentStrip.layer.shadowColor = (_locked ? UIColor.clearColor : [ZENTheme silver]).CGColor;
-        _accentStrip.layer.shadowRadius = 7;
-        _accentStrip.layer.shadowOpacity = _locked ? 0.0 : 0.75;
-        _accentStrip.layer.shadowOffset = CGSizeZero;
+        _accentStrip.hidden = YES;
         _numBadge.backgroundColor = _locked ? [UIColor colorWithWhite:1 alpha:0.04] : [UIColor colorWithWhite:1 alpha:0.12];
         _numBadge.layer.borderColor = (_locked ? [ZENTheme hairlineSoft] : [ZENTheme hairlineStrong]).CGColor;
         _aimIcon.tintColor = _locked ? [ZENTheme silverMute] : [ZENTheme silver];
@@ -1365,7 +1342,7 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     self.sw = [UISwitch new];
     self.sw.translatesAutoresizingMaskIntoConstraints = NO;
     [ZENTheme styleSwitch:self.sw];
-    self.sw.transform = CGAffineTransformMakeScale(.75, .75);
+    self.sw.transform = CGAffineTransformMakeScale(1.0, 1.0);
     [self.sw addTarget:self action:@selector(swCh:) forControlEvents:UIControlEventValueChanged];
     [_card addSubview:self.sw];
     _onOffLbl = [UILabel new];
@@ -1400,8 +1377,8 @@ static UIImage* ZENFixOrientation(UIImage* src) {
         [self.statusLbl.leadingAnchor constraintEqualToAnchor:_name.leadingAnchor],
         [self.statusLbl.topAnchor constraintEqualToAnchor:_desc.bottomAnchor constant:2],
         [self.statusLbl.trailingAnchor constraintEqualToAnchor:self.sw.leadingAnchor constant:-8],
-        [self.sw.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-12],
-        [self.sw.topAnchor constraintEqualToAnchor:_card.topAnchor constant:10],
+        [self.sw.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-16],
+        [self.sw.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor],
         [_onOffLbl.topAnchor constraintEqualToAnchor:self.sw.bottomAnchor constant:-3],
         [_onOffLbl.centerXAnchor constraintEqualToAnchor:self.sw.centerXAnchor],
         [_onOffLbl.widthAnchor constraintEqualToConstant:52],
