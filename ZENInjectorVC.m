@@ -1252,7 +1252,6 @@ static UIImage* ZENFixOrientation(UIImage* src) {
 -(void)setToggleOn:(BOOL)on {
     self.sw.on = on;
     if (on) {
-        _onOffLbl.textColor = ZENGreen;
         _accentStrip.hidden = YES;
         _numBadge.backgroundColor = UIColor.clearColor;
         _numBadge.layer.borderWidth = 0;
@@ -1260,7 +1259,6 @@ static UIImage* ZENFixOrientation(UIImage* src) {
         _aimIcon.tintColor = ZENGreen;
         _card.layer.borderColor = [ZENGreen colorWithAlphaComponent:0.45].CGColor;
     } else {
-        _onOffLbl.textColor = _locked ? [ZENTheme danger] : [ZENTheme silverMute];
         _accentStrip.hidden = YES;
         _numBadge.backgroundColor = UIColor.clearColor;
         _numBadge.layer.borderWidth = 0;
@@ -1333,13 +1331,6 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     self.sw.transform = CGAffineTransformMakeScale(1.0, 1.0);
     [self.sw addTarget:self action:@selector(swCh:) forControlEvents:UIControlEventValueChanged];
     [_card addSubview:self.sw];
-    _onOffLbl = [UILabel new];
-    _onOffLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    _onOffLbl.text = @"OFF";
-    _onOffLbl.font = [UIFont monospacedSystemFontOfSize:8.5 weight:UIFontWeightBold];
-    _onOffLbl.textColor = [ZENTheme silverMute];
-    _onOffLbl.textAlignment = NSTextAlignmentCenter;
-    [_card addSubview:_onOffLbl];
     _photo = [UIImageView new];
     _photo.translatesAutoresizingMaskIntoConstraints = NO;
     _photo.contentMode = UIViewContentModeScaleAspectFit;
@@ -1408,11 +1399,9 @@ static UIImage* ZENFixOrientation(UIImage* src) {
 -(void)setToggleOn:(BOOL)on {
     self.sw.on = on;
     if (on) {
-        _onOffLbl.textColor = ZENGreen;
         _card.layer.borderColor = [ZENGreen colorWithAlphaComponent:0.45].CGColor;
         _photo.layer.borderColor = [ZENGreen colorWithAlphaComponent:0.45].CGColor;
     } else {
-        _onOffLbl.textColor = _locked ? [ZENTheme danger] : [ZENTheme silverMute];
         _card.layer.borderColor = (_locked ? [ZENTheme hairlineSoft] : [ZENTheme hairline]).CGColor;
         _photo.layer.borderColor = [ZENTheme hairlineSoft].CGColor;
     }
