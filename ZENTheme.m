@@ -21,11 +21,21 @@ static UIColor *ZENRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
 
 + (void)initialize {
     if (self == [ZENTheme class]) {
-        gZenLightMode = [[NSUserDefaults standardUserDefaults] boolForKey:@"zen_theme_light"];
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        if ([defaults objectForKey:@"zen_theme_light"] == nil) {
+            // Dark is the permanent first-launch default.
+            [defaults setBool:NO forKey:@"zen_theme_light"];
+        }
+        gZenLightMode = [defaults boolForKey:@"zen_theme_light"];
     }
 }
 + (BOOL)isLightMode { return gZenLightMode; }
-+ (void)setLightMode:(BOOL)light { gZenLightMode = light; }
++ (void)setLightMode:(BOOL)light {
+    gZenLightMode = light;
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setBool:light forKey:@"zen_theme_light"];
+    [defaults synchronize];
+}
 
 + (UIColor *)onAccent {
     return gZenLightMode ? ZENRGB(255, 255, 255, 1) : ZENRGB(5, 6, 8, 1);
