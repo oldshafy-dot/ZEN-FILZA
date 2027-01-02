@@ -1126,7 +1126,8 @@ static UIImage* ZENFixOrientation(UIImage* src) {
     _customIcon.translatesAutoresizingMaskIntoConstraints = NO;
     _customIcon.contentMode = UIViewContentModeScaleAspectFit;
     _customIcon.clipsToBounds = YES;
-    _customIcon.layer.cornerRadius = 0;
+     _customIcon.layer.masksToBounds = YES;
+    _customIcon.layer.cornerRadius = 10.0;
     _customIcon.backgroundColor = UIColor.clearColor;
     _customIcon.hidden = YES;
     [_numBadge addSubview:_customIcon];
