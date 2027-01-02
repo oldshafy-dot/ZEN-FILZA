@@ -1743,8 +1743,6 @@ static void ZENAddModernBackground(UIView *view) {
         [video.zenPlayer play];
     }
 
-    UIView *oldDots = [view viewWithTag:7711];
-    if (oldDots) [oldDots removeFromSuperview];
 
     UIView *dots = [[UIView alloc] initWithFrame:view.bounds];
     dots.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
