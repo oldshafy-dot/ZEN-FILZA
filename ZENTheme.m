@@ -39,7 +39,7 @@ static UIColor *ZENRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
 #pragma mark Palette — blacks
 
 + (UIColor *)black00 { return gZenLightMode ? ZENRGB(255, 255, 255, 1) : ZENRGB(0, 0, 0, 1); }
-+ (UIColor *)black05 { return gZenLightMode ? ZENRGB(238, 241, 247, 1) : ZENRGB(5, 6, 8, 1); }
++ (UIColor *)black05 { return gZenLightMode ? UIColor.whiteColor : ZENRGB(5, 6, 8, 1); }
 + (UIColor *)black08 { return gZenLightMode ? [UIColor colorWithWhite:0 alpha:0.045] : [UIColor colorWithWhite:1.0 alpha:0.045]; }
 + (UIColor *)black12 { return gZenLightMode ? [UIColor colorWithWhite:0 alpha:0.035] : [UIColor colorWithWhite:1.0 alpha:0.035]; }
 
