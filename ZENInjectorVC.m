@@ -2076,7 +2076,7 @@ static void ZENApplyModernButton(UIButton *btn) {
         [_btn.topAnchor constraintEqualToAnchor:inBox.bottomAnchor constant:16],
         [_btn.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:14],
         [_btn.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-14],
-        [_btn.heightAnchor constraintEqualToConstant:52],
+        [_btn.heightAnchor constraintEqualToConstant:48],
         [_btn.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-16],
 
         [_sp.trailingAnchor constraintEqualToAnchor:_btn.trailingAnchor constant:-18],
@@ -3865,7 +3865,8 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     // Detail pages are standalone screens; never allow Account/Home content to bleed through.
     [self.view bringSubviewToFront:_detailView];
     _detailView.userInteractionEnabled = YES;
-    _tabBar.hidden = YES;
+    _tabBar.hidden = NO;
+    [self.view bringSubviewToFront:_tabBar];
     [UIView animateWithDuration:0.24 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
         self->_detailView.alpha = 1;
     } completion:nil];
@@ -4347,7 +4348,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [idVal.bottomAnchor constraintEqualToAnchor:idCard.bottomAnchor constant:-14],
 
         [statusCard.topAnchor constraintEqualToAnchor:idCard.bottomAnchor constant:14],
-        [statusCard.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [statusCard.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [statusCard.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4], [statusCard.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
         [srow.topAnchor constraintEqualToAnchor:statusCard.topAnchor constant:4], [srow.leadingAnchor constraintEqualToAnchor:statusCard.leadingAnchor],
         [srow.trailingAnchor constraintEqualToAnchor:statusCard.trailingAnchor], [srow.heightAnchor constraintEqualToConstant:52],
         [srow.bottomAnchor constraintEqualToAnchor:statusCard.bottomAnchor constant:-6],
@@ -4445,7 +4446,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [c.widthAnchor constraintEqualToAnchor:sv.widthAnchor],
 
         [keyCard.topAnchor constraintEqualToAnchor:c.topAnchor constant:14],
-        [keyCard.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [keyCard.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [keyCard.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4], [keyCard.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
         [kCap.topAnchor constraintEqualToAnchor:keyCard.topAnchor constant:16], [kCap.leadingAnchor constraintEqualToAnchor:keyCard.leadingAnchor constant:16],
         [kVal.topAnchor constraintEqualToAnchor:kCap.bottomAnchor constant:6], [kVal.leadingAnchor constraintEqualToAnchor:kCap.leadingAnchor],
         [kVal.trailingAnchor constraintLessThanOrEqualToAnchor:kCopy.leadingAnchor constant:-10],
@@ -4454,20 +4455,20 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [kVal.bottomAnchor constraintEqualToAnchor:keyCard.bottomAnchor constant:-16],
 
         [timerCard.topAnchor constraintEqualToAnchor:keyCard.bottomAnchor constant:14],
-        [timerCard.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [timerCard.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [timerCard.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4], [timerCard.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
         [tHead.topAnchor constraintEqualToAnchor:timerCard.topAnchor constant:16], [tHead.leadingAnchor constraintEqualToAnchor:timerCard.leadingAnchor constant:16],
         [_timerLbl.topAnchor constraintEqualToAnchor:tHead.bottomAnchor constant:8], [_timerLbl.leadingAnchor constraintEqualToAnchor:tHead.leadingAnchor],
         [_timerStatusLbl.topAnchor constraintEqualToAnchor:_timerLbl.bottomAnchor constant:6], [_timerStatusLbl.leadingAnchor constraintEqualToAnchor:tHead.leadingAnchor],
         [_timerStatusLbl.bottomAnchor constraintEqualToAnchor:timerCard.bottomAnchor constant:-16],
 
         [info.topAnchor constraintEqualToAnchor:timerCard.bottomAnchor constant:14],
-        [info.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [info.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [info.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4], [info.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
 
         [reset.topAnchor constraintEqualToAnchor:info.bottomAnchor constant:20],
-        [reset.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [reset.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [reset.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4], [reset.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
         [reset.heightAnchor constraintEqualToConstant:52],
         [change.topAnchor constraintEqualToAnchor:reset.bottomAnchor constant:12],
-        [change.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [change.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [change.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4], [change.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
         [change.heightAnchor constraintEqualToConstant:52],
         [change.bottomAnchor constraintEqualToAnchor:c.bottomAnchor constant:-20],
     ]];
@@ -4561,7 +4562,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [srow.bottomAnchor constraintEqualToAnchor:statusCard.bottomAnchor constant:-6],
 
         [info.topAnchor constraintEqualToAnchor:statusCard.bottomAnchor constant:14],
-        [info.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [info.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [info.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4], [info.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
 
         [supportedCard.topAnchor constraintEqualToAnchor:info.bottomAnchor constant:14],
         [supportedCard.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4], [supportedCard.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
@@ -4573,7 +4574,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
          [supportedList.bottomAnchor constraintEqualToAnchor:supportedCard.bottomAnchor constant:-14],
 
          [copy.topAnchor constraintEqualToAnchor:supportedCard.bottomAnchor constant:14],
-         [copy.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4], [copy.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
+         [copy.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:8], [copy.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-8],
         [copy.heightAnchor constraintEqualToConstant:48],
         [copy.bottomAnchor constraintEqualToAnchor:c.bottomAnchor constant:-18],
     ]];
@@ -7396,7 +7397,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [themeLbl.topAnchor constraintEqualToAnchor:c.topAnchor constant:16],
         [themeLbl.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4],
         [seg.topAnchor constraintEqualToAnchor:themeLbl.bottomAnchor constant:8],
-        [seg.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [seg.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [seg.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4], [seg.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
         [seg.heightAnchor constraintEqualToConstant:40],
         [themeNote.topAnchor constraintEqualToAnchor:seg.bottomAnchor constant:10],
         [themeNote.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4],
@@ -7405,7 +7406,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [fxLbl.topAnchor constraintEqualToAnchor:themeNote.bottomAnchor constant:22],
         [fxLbl.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4],
         [fxCard.topAnchor constraintEqualToAnchor:fxLbl.bottomAnchor constant:7],
-        [fxCard.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [fxCard.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [fxCard.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4], [fxCard.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
 
         [note.topAnchor constraintEqualToAnchor:fxCard.bottomAnchor constant:12],
         [note.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4],
