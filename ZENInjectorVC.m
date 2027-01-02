@@ -7131,6 +7131,13 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 }
 
 -(void)bgEffectsToggle:(UISwitch*)sw {
+    // Moving Silver Stars are unavailable in Light mode; keep the switch OFF.
+    if ([ZENTheme isLightMode]) {
+        sw.on = NO;
+        [[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"zen_bg_effects"];
+        [[NSUserDefaults standardUserDefaults] synchronize];
+        return;
+    }
     BOOL on = sw.on;
     [[NSUserDefaults standardUserDefaults] setBool:on forKey:@"zen_bg_effects"];
     [[NSUserDefaults standardUserDefaults] synchronize];
