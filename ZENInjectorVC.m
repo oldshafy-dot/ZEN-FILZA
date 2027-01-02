@@ -3865,6 +3865,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     // Detail pages are standalone screens; never allow Account/Home content to bleed through.
     [self.view bringSubviewToFront:_detailView];
     _detailView.userInteractionEnabled = YES;
+    _tabBar.hidden = YES;
     [UIView animateWithDuration:0.24 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{
         self->_detailView.alpha = 1;
     } completion:nil];
@@ -4527,6 +4528,23 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     }
     [prev.bottomAnchor constraintEqualToAnchor:info.bottomAnchor constant:-6].active = YES;
 
+     UIView *supportedCard = ZENGlassView(18); supportedCard.translatesAutoresizingMaskIntoConstraints = NO;
+     supportedCard.backgroundColor = [ZENTheme black12];
+     [c addSubview:supportedCard];
+
+     UILabel *supportedTitle = [UILabel new]; supportedTitle.translatesAutoresizingMaskIntoConstraints = NO;
+     supportedTitle.text = @"SUPPORTED DEVICES";
+     supportedTitle.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightBold];
+     supportedTitle.textColor = [ZENTheme silverMute];
+     [supportedCard addSubview:supportedTitle];
+
+     UILabel *supportedList = [UILabel new]; supportedList.translatesAutoresizingMaskIntoConstraints = NO;
+     supportedList.text = @"iOS 14 — All devices\niOS 15 — All devices\niOS 16 — All devices\niOS 18 — All devices\niOS 26 — All devices\niOS 27 — 27.3.2";
+     supportedList.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+     supportedList.textColor = [ZENTheme silverHi];
+     supportedList.numberOfLines = 0;
+     [supportedCard addSubview:supportedList];
+
     UIButton *copy = [self zenActionButton:@"COPY DEVICE ID" icon:@"doc.on.doc" style:1];
     [copy addTarget:self action:@selector(copyDeviceIDTap) forControlEvents:UIControlEventTouchUpInside];
     [c addSubview:copy];
@@ -4545,10 +4563,19 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [info.topAnchor constraintEqualToAnchor:statusCard.bottomAnchor constant:14],
         [info.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [info.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
 
-        [copy.topAnchor constraintEqualToAnchor:info.bottomAnchor constant:20],
-        [copy.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [copy.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
-        [copy.heightAnchor constraintEqualToConstant:52],
-        [copy.bottomAnchor constraintEqualToAnchor:c.bottomAnchor constant:-20],
+        [supportedCard.topAnchor constraintEqualToAnchor:info.bottomAnchor constant:14],
+        [supportedCard.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4], [supportedCard.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
+         [supportedTitle.topAnchor constraintEqualToAnchor:supportedCard.topAnchor constant:14],
+         [supportedTitle.leadingAnchor constraintEqualToAnchor:supportedCard.leadingAnchor constant:14],
+         [supportedList.topAnchor constraintEqualToAnchor:supportedTitle.bottomAnchor constant:8],
+         [supportedList.leadingAnchor constraintEqualToAnchor:supportedTitle.leadingAnchor],
+         [supportedList.trailingAnchor constraintEqualToAnchor:supportedCard.trailingAnchor constant:-14],
+         [supportedList.bottomAnchor constraintEqualToAnchor:supportedCard.bottomAnchor constant:-14],
+
+         [copy.topAnchor constraintEqualToAnchor:supportedCard.bottomAnchor constant:14],
+         [copy.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:4], [copy.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-4],
+        [copy.heightAnchor constraintEqualToConstant:48],
+        [copy.bottomAnchor constraintEqualToAnchor:c.bottomAnchor constant:-18],
     ]];
     return sv;
 }
@@ -5957,9 +5984,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     // ── Sub-page detail overlay (Profile / License / Device / Settings pages) ──
     _detailView = [UIView new];
     _detailView.translatesAutoresizingMaskIntoConstraints = NO;
-    _detailView.backgroundColor = [ZENTheme isLightMode]
-        ? UIColor.whiteColor
-        : [UIColor colorWithWhite:0.0 alpha:0.94];
+    _detailView.backgroundColor = [ZENTheme isLightMode] ? UIColor.whiteColor : UIColor.blackColor;
     _detailView.hidden = YES;
     _detailView.clipsToBounds = YES;
     [self.view addSubview:_detailView];
@@ -6110,7 +6135,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         [_detailView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
         [_detailView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [_detailView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [_detailView.bottomAnchor constraintEqualToAnchor:tabBar.topAnchor constant:-10],
+        [_detailView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
 
         [_detailBack.leadingAnchor constraintEqualToAnchor:_detailView.leadingAnchor constant:8],
         [_detailBack.topAnchor constraintEqualToAnchor:_detailView.topAnchor constant:6],
