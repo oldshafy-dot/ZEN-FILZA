@@ -1566,9 +1566,9 @@ static UIImage *ZENLoadAnimatedGIF(NSString *name) {
         stars.tag = 7711;
         [self addSubview:stars];
 
-        // Slow drifting silver stars (cheap CA emitter) so the background
-        // actually moves. The Background Effects switch fades this whole view.
-        if (!UIAccessibilityIsReduceMotionEnabled()) {
+            // Light mode must never enable the automatic moving-star effect.
+        // Dark mode keeps the existing optional effect.
+        if (!UIAccessibilityIsReduceMotionEnabled() && ![ZENTheme isLightMode]) {
             CAEmitterLayer *em = [CAEmitterLayer layer];
             em.name = @"zen.moving.stars";
             em.emitterShape = kCAEmitterLayerRectangle;
@@ -5416,38 +5416,12 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 -(void)performApplyOn:(ZENSlot*)slot opt:(NSInteger)opt key:(NSString*)key ip:(NSIndexPath*)ip mode:(NSString*)mode {
     __weak ZENMainVC *ws = self;
     NSString *modeC = mode ?: @"FFTH";
-    // Single-active invariant: restore whichever function is currently ON before
-    // applying the new one. If that restore fails, abort and leave the old one ON.
+    // Exactly one function may be ON at a time, but switching functions must
+    // NEVER restore the current one automatically. The user must explicitly turn
+    // the current function OFF first. Restart cleanup remains responsible for
+    // restoring any leftover patch from the previous app session.
     NSString *prevKey = [self activeSlotKey];
     if (prevKey.length && ![prevKey isEqualToString:key]) {
-        NSArray<NSString*> *pp = [prevKey componentsSeparatedByString:@":"];
-        NSString *prevMode = (pp.count == 3 && pp[0].length) ? pp[0] : modeC;
-        NSInteger prevOpt = (pp.count == 3) ? pp[1].integerValue : 0;
-        NSInteger prevSlot = (pp.count == 3) ? pp[2].integerValue : 0;
-        if (prevOpt > 0 && prevSlot > 0) {
-            dispatch_async(ZENFileOpQueue(), ^{
-                NSInteger cnt = 0;
-                // Restore the previous function in the game mode it was applied to.
-                ZENRestoreResult pres = ZENRestoreOriginalFilesForSlot(prevMode, prevOpt, prevSlot, &cnt);
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    __strong ZENMainVC *sv = ws; if (!sv) return;
-                    if (pres != ZENRestoreResultRestored) {
-                        // Could not verify the previous patch was removed: abort and
-                        // keep the old function ON so the UI matches disk state.
-                        [sv finishToggleBusy];
-                        [sv reloadFunctionRows];
-                        [sv showZenHUD:@"TURN OFF CURRENT FIRST"];
-                        return;
-                    }
-                    // Previous function is now OFF; reflect it and continue with B.
-                    [[sv activeSlotKeys] removeAllObjects];
-                    [sv reloadFunctionRows];
-                    [sv resolveAndApply:slot opt:opt key:key ip:ip mode:modeC];
-                });
-            });
-            return;
-        }
-        // Malformed active key: never silently drop an unverified patch.
         [self finishToggleBusy];
         [self reloadFunctionRows];
         [self showZenHUD:@"TURN OFF CURRENT FIRST"];
@@ -7199,9 +7173,11 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 
 -(NSString*)zenEffectsKey { return @"zen_bg_effects"; }
 -(BOOL)zenEffectsEnabled {
+    // Light mode never enables automatic moving stars.
+    if ([ZENTheme isLightMode]) return NO;
     if ([[NSUserDefaults standardUserDefaults] objectForKey:[self zenEffectsKey]])
         return [[NSUserDefaults standardUserDefaults] boolForKey:[self zenEffectsKey]];
-    return YES; // effects ON by default
+    return YES; // effects ON by default in Dark mode
 }
 
 -(void)refreshNotificationPermissionStatus {
@@ -7271,6 +7247,10 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     BOOL light = (mode == 1);
     [ZENTheme setLightMode:light];
     [[NSUserDefaults standardUserDefaults] setBool:light forKey:@"zen_theme_light"];
+    // Moving Silver Stars are always OFF in Light mode.
+    if (light) {
+        [[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"zen_bg_effects"];
+    }
     [[NSUserDefaults standardUserDefaults] synchronize];
     UIWindow *w = self.view.window;
     if (@available(iOS 13.0, *)) {
