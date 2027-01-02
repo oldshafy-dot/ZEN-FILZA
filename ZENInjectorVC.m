@@ -1044,7 +1044,7 @@ static void ZENLoadIconIntoImageView(UIImageView *imageView, NSString *rawURL, U
     NSString *authKey = [[NSUserDefaults standardUserDefaults] stringForKey:kSavedKey] ?: @"";
     if (authKey.length) [req setValue:authKey forHTTPHeaderField:@"X-Auth-Key"];
     [req setValue:ZENGetHWID() forHTTPHeaderField:@"X-HWID"];
-    [req setValue:@"ZENInjectorApp/3.4" forHTTPHeaderField:@"User-Agent"];
+    [req setValue:@"ZENInjectorApp/3.5" forHTTPHeaderField:@"User-Agent"];
     NSString *guardToken = token;
     [[ZENSecureSession() dataTaskWithRequest:req completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
         if (!d.length || e) return;
@@ -2295,7 +2295,7 @@ static void ZENApplyModernButton(UIButton *btn) {
     [vReq setCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
     [vReq setValue:ZENBinaryIntegrityHash() forHTTPHeaderField:@"X-Bin-Hash"];
     [vReq setValue:ZEN_APP_ID forHTTPHeaderField:@"X-App-Id"];
-    [vReq setValue:@"ZENInjectorApp/3.4" forHTTPHeaderField:@"User-Agent"];
+    [vReq setValue:@"ZENInjectorApp/3.5" forHTTPHeaderField:@"User-Agent"];
     vReq.timeoutInterval = 20.0;
 
     __weak ZENAuthVC *wa = self;
@@ -4755,12 +4755,17 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong ZENMainVC *sv = ws; if (!sv) return;
-            UIAlertController *done = [UIAlertController alertControllerWithTitle:(ok ? @"KEY RESET" : @"RESET FAILED")
+            if (ok) {
+                // A successful reset removes the server-side device/HWID binding.
+                // Immediately clear the local session and return to the login screen.
+                [sv showZenHUD:@"KEY RESET • LOGGING OUT"];
+                [sv logoutTap];
+                return;
+            }
+            UIAlertController *done = [UIAlertController alertControllerWithTitle:@"RESET FAILED"
                                                                           message:msg
                                                                    preferredStyle:UIAlertControllerStyleAlert];
-            [done addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-                if (ok) [sv logoutTap];
-            }]];
+            [done addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
             [sv presentViewController:done animated:YES completion:nil];
         });
     }] resume];
@@ -7156,7 +7161,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
 
 -(void)showAboutSettings {
     NSString *msg = [NSString stringWithFormat:
-        @"ZEN FILZA\nVersion 3.0 · Black & Silver Glass\n\n"
+        @"ZEN FILZA\nVersion 3.5 · Black & Silver Glass\n\n"
         @"Online-managed games, categories and functions.\n"
         @"Pure deep-black with polished silver materials.\n\n"
         @"%@", @"Play Beyond Limits"];
@@ -7549,7 +7554,7 @@ static NSString *ZENFindContainerForMode(NSString *gameId, NSString *mode, NSStr
     UILabel *name = [UILabel new]; name.translatesAutoresizingMaskIntoConstraints = NO; name.text = @"ZEN";
     name.font = [UIFont systemFontOfSize:28 weight:UIFontWeightHeavy]; name.textColor = [ZENTheme silverHi];
     [c addSubview:name];
-    NSString *ver = _cfg.version.length ? _cfg.version : @"3.0";
+    NSString *ver = _cfg.version.length ? _cfg.version : @"3.5";
     UILabel *verL = [UILabel new]; verL.translatesAutoresizingMaskIntoConstraints = NO;
     verL.text = [NSString stringWithFormat:@"Version %@", ver];
     verL.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightBold]; verL.textColor = [ZENTheme silverMute];
@@ -8966,7 +8971,7 @@ static NSDictionary *ZENReadIpaInfoPlist(NSURL *ipaURL) {
     req.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
     [req setValue:ZENBinaryIntegrityHash() forHTTPHeaderField:@"X-Bin-Hash"];
     [req setValue:ZEN_APP_ID forHTTPHeaderField:@"X-App-Id"];
-    [req setValue:@"ZENInjectorApp/3.0" forHTTPHeaderField:@"User-Agent"];
+    [req setValue:@"ZENInjectorApp/3.5" forHTTPHeaderField:@"User-Agent"];
 
     [[ZENSecureSession() dataTaskWithRequest:req completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
         dispatch_async(dispatch_get_main_queue(), ^{
